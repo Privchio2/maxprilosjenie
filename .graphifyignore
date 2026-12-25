@@ -1,0 +1,12 @@
+.agents/
+.dev-tools/
+node_modules/
+dist/
+public/
+design/
+docs/
+graphify-out/
+.data/
+playwright-report/
+test-results/
+package-lock.json

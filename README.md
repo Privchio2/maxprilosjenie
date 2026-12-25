@@ -73,3 +73,5 @@ npm run test:e2e
 ## Навыки для работы с проектом
 
 В [`.agents/skills`](.agents/skills) находятся [pgas-review](.agents/skills/pgas-review/SKILL.md) для ревью модели и API и [pgas-mobile-pdf](.agents/skills/pgas-mobile-pdf/SKILL.md) для проверки мобильного сценария и документов. Официальный [MAX Messenger Agent Skill](https://github.com/max-messenger/max-agents-skill/tree/22b2eb9dc9c80c153b2d99e29ecfaaf0bfe75693) включён без изменений в SKILL.md и references, с [лицензией Apache-2.0](.agents/skills/max-messenger/LICENSE). Установщик не используется. Навыки не нужны для запуска приложения.
+
+[Инструменты разработчика](docs/dev-tools.md) — Vercel Agent Skills, Ponytail, локальный граф Graphify и опциональный OmniRoute. Для запуска MVP они не требуются.
