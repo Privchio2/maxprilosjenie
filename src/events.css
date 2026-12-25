@@ -1,0 +1,25 @@
+.event-form textarea {
+  width: 100%;
+  min-width: 0;
+  resize: vertical;
+  padding: 10px;
+  background: white;
+  border: 1px solid #d5d9ec;
+  border-radius: 12px;
+  font: inherit;
+  font-size: 16px;
+  color: inherit;
+}
+.event-form .field { min-width: 0 }
+.event-time { display: grid; gap: 12px; grid-template-columns: 1.25fr 1fr }
+.event-form > .link:first-child { align-self: flex-start }
+#root .profile-edit { align-self: flex-start; padding: 0; margin-top: -10px; font-size: 14px }
+#root .profile-edit svg { width: 16px }
+.team-list input { flex: none }
+.team-list label { cursor: pointer }
+.team-list .participant { padding: 8px 0 }
+.organizer-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center }
+#root .organizer-actions .secondary { font-size: 14px; min-height: 44px }
+@container (max-width: 380px) {
+  .event-time { grid-template-columns: 1fr }
+}

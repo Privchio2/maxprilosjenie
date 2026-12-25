@@ -1,5 +1,19 @@
 * { box-sizing: border-box }
 body { margin: 0 }
+#root nav button { position: relative }
+#root .unread {
+  position: absolute; top: 4px; right: 21%; border-radius: 50%;
+  height: 12px; width: 12px; background: #db344e; border: 2px solid white;
+}
+#root textarea {
+  resize: vertical; font: inherit; font-weight: 500; color: var(--ink);
+  padding: 10px 12px; width: 100%; border-radius: 12px; border: 1px solid #c8cce1;
+}
+#root .status.issue { color: #99302f; background: #ffe7e4 }
+#root .decision-comment { border-left: 3px solid var(--indigo); padding-left: 12px; color: var(--ink) }
+#root summary { cursor: pointer; font-weight: 800; min-height: 44px; padding-block: 10px; color: #463bc8 }
+#root .review-line { padding: 12px 0; border-top: 1px solid var(--line) }
+#root .review-line > * + * { margin-top: 4px }
 #root {
   --ink: #1b2041;
   --muted: #606782;

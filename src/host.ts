@@ -1,4 +1,5 @@
 import { brand, tagline, type State } from '../shared/types.ts'
+import { clubActors } from '../shared/club.ts'
 import './host.css'
 
 document.title = brand + ' · Пакет ПГАС'
@@ -22,11 +23,15 @@ function guide(active: number) {
 
 window.addEventListener('demo-state', event => {
   const state = (event as CustomEvent<State>).detail
-  if (state.actor === 'organizer') {
+  const last = state.submissions[0]
+  if (state.actor === 'commission') {
+    guide(3)
+  } else if (state.actor === 'organizer' || clubActors.some(p => p.id === state.actor)) {
     guide(1)
+  } else if (last && last.status !== 'revision') {
+    guide(last.decidedAt ? 4 : 3)
   } else {
-    guide(state.registrations.some(r => r.achievement) ? 2 : state.registrations.length ? 1 : 0)
+    guide(state.clubItems.length || state.registrations.some(r => r.achievement) ? 2 : state.registrations.length ? 1 : 0)
   }
 })
-window.addEventListener('demo-export', () => guide(3))
 guide(0)

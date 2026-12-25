@@ -1,21 +1,18 @@
 import { DatabaseSync } from 'node:sqlite'
-import type { Application, CampusEvent, Draft, Portfolio, Registration, State } from '../shared/types.ts'
+import type { Application, CampusEvent, Draft, Portfolio, Registration, Roster, State } from '../shared/types.ts'
 import { events, students } from './seed.ts'
-
-export class DomainError extends Error {
-  readonly status: number
-
-  constructor(status: number, message: string) {
-    super(message)
-    this.status = status
-  }
-}
+import { clubActors } from '../shared/club.ts'
+import { clubAchievements, clubPhoto, clubView, handleClubAction, initClub } from './club.ts'
+import { checkConfirmation, eventView, handleEventAction, initEvents, registrationOptions } from './events.ts'
+import { initPgas, portfolioOf, processPgas, submissions, submitPgas } from './pgas.ts'
+import { DomainError } from './errors.ts'
+export { DomainError } from './errors.ts'
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
-function findEvent(id: unknown): CampusEvent {
+function findEvent(events: CampusEvent[], id: unknown): CampusEvent {
   const event = events.find(item => item.id === id)
   if (!event) throw new DomainError(404, 'Событие не найдено.')
   return event
@@ -87,7 +84,15 @@ export class Store {
         category TEXT NOT NULL,
         PRIMARY KEY (demo, student, normalized, date)
       ) STRICT;
+      CREATE TABLE IF NOT EXISTS roster_students (
+        demo TEXT NOT NULL, event TEXT NOT NULL, student TEXT NOT NULL, profile TEXT NOT NULL,
+        PRIMARY KEY (demo, event, student),
+        FOREIGN KEY (demo, event, student) REFERENCES registrations(demo, event, student) ON DELETE CASCADE
+      ) STRICT;
     `)
+    initEvents(this.db)
+    initClub(this.db)
+    initPgas(this.db)
   }
 
   close() {
@@ -117,20 +122,24 @@ export class Store {
   }
 
   private snapshot(demo: string, actor: string): State {
+    const { students, events, extra } = eventView(this.db, demo, actor)
     const rows = this.db.prepare(`
       SELECT event, student, role, confirmed_at FROM registrations
       WHERE demo = ? AND (student = ? OR ? = 'organizer')
       ORDER BY rowid
     `).all(demo, actor, actor)
     const registrations: Registration[] = rows.map(row => {
-      const event = findEvent(row.event)
+      const event = findEvent(events, row.event)
       const studentId = String(row.student)
+      const options = registrationOptions(this.db, demo, event.id, studentId)
       return {
+        ...options,
         eventId: event.id,
         studentId,
         achievement: row.confirmed_at === null ? null : {
           id: `${event.id}-${studentId}`,
-          event,
+          evidenceId: 'DOC-' + event.id,
+          event: options.teamName ? { ...event, team: options.teamName } : event,
           role: String(row.role),
           confirmedBy: event.organizer,
           confirmedAt: String(row.confirmed_at),
@@ -150,7 +159,12 @@ export class Store {
       copies: Number(row.copies), sentAt: String(row.sent_at),
       receivedAt: row.received_at === null ? null : String(row.received_at),
     }))
-    return { actor, students, events, registrations, drafts, applications }
+    return {
+      actor, students, events, registrations, drafts, applications, ...extra,
+      submissions: submissions(this.db, demo, actor),
+      club: clubView(this.db, demo, actor),
+      clubItems: clubAchievements(this.db, demo, actor),
+    }
   }
 
   state(demo: string): State {
@@ -165,7 +179,8 @@ export class Store {
       switch (action.type) {
         case 'switch': {
           const next = action.actor
-          if (typeof next !== 'string' || (next !== 'organizer' && next !== 'office' && !students.some(s => s.id === next))) {
+          const allowed = ['organizer', 'office', 'commission', ...clubActors.map(a => a.id), ...students.map(s => s.id)]
+          if (typeof next !== 'string' || !allowed.includes(next)) {
             throw new DomainError(400, 'Выберите демо-профиль.')
           }
           this.db.prepare('UPDATE demos SET actor = ? WHERE id = ?').run(next, demo)
@@ -174,15 +189,13 @@ export class Store {
         case 'reset':
           this.db.prepare('DELETE FROM demos WHERE id = ?').run(demo)
           return this.snapshot(demo, this.init(demo))
-        case 'register': {
-          if (!isStudent) throw new DomainError(403, 'Записаться может только студент.')
-          const event = findEvent(action.eventId)
-          const result = this.db.prepare(`
-            INSERT INTO registrations (demo, event, student) VALUES (?, ?, ?) ON CONFLICT DO NOTHING
-          `).run(demo, event.id, actor)
-          if (!result.changes) throw new DomainError(409, 'Вы уже записаны на это событие.')
+        case 'submitPgas':
+          submitPgas(this.db, demo, this.snapshot(demo, actor))
           break
-        }
+        case 'readPgas':
+        case 'reviewPgas':
+          processPgas(this.db, demo, actor, action)
+          break
         case 'draft': {
           if (!isStudent) throw new DomainError(403, 'Черновики доступны только студентам.')
           const { title, date, category } = parseDraft(action.draft)
@@ -220,16 +233,19 @@ export class Store {
         }
         case 'confirm':
           if (actor !== 'organizer') throw new DomainError(403, 'Участие подтверждает организатор.')
-          this.confirm(demo, findEvent(action.eventId), action.participants, action.evidence)
+          this.confirm(demo, findEvent(eventView(this.db, demo, actor).events, action.eventId), action.participants, action.evidence)
           break
         default:
-          throw new DomainError(400, 'Неизвестное действие.')
+          if (!handleEventAction(this.db, demo, actor, action) && !handleClubAction(this.db, demo, actor, action)) {
+            throw new DomainError(400, 'Неизвестное действие.')
+          }
       }
       return this.snapshot(demo, actor)
     })
   }
 
   private confirm(demo: string, event: CampusEvent, participants: unknown, evidence: unknown) {
+    checkConfirmation(this.db, demo, event)
     if (evidence !== 'sample') throw new DomainError(400, 'Прикрепите демо-документ.')
     if (!Array.isArray(participants) || !participants.length || participants.length > students.length) {
       throw new DomainError(400, 'Выберите участников из списка.')
@@ -240,27 +256,59 @@ export class Store {
       WHERE demo = ? AND event = ? AND student = ? AND confirmed_at IS NULL
     `)
     const now = new Date().toISOString()
+    const profiles = eventView(this.db, demo, 'organizer').students
+    const save = this.db.prepare('INSERT INTO roster_students VALUES (?, ?, ?, ?)')
     for (const participant of participants) {
       if (!isRecord(participant) || typeof participant.studentId !== 'string'
         || typeof participant.role !== 'string' || !event.roles.includes(participant.role)) {
         throw new DomainError(400, 'Укажите участника и его роль на событии.')
       }
+      const { captain } = registrationOptions(this.db, demo, event.id, participant.studentId)
+      if (captain !== undefined && participant.role !== (captain ? 'Капитан' : 'Участник')) {
+        throw new DomainError(400, 'Роль в команде должна совпадать с заявкой.')
+      }
       const result = update.run(participant.role, evidence, now, demo, event.id, participant.studentId)
       if (!result.changes) throw new DomainError(409, 'Участник не записан или уже получил подтверждение.')
+      save.run(demo, event.id, participant.studentId, JSON.stringify(profiles.find(s => s.id === participant.studentId)))
     }
+  }
+
+  roster(demo: string, actor: string, eventId: string): Roster {
+    const state = this.state(demo)
+    checkActor(state.actor, actor)
+    if (actor !== 'organizer') throw new DomainError(403, 'Ведомость доступна организатору.')
+    const event = findEvent(state.events, eventId)
+    const saved = this.db.prepare('SELECT profile FROM roster_students WHERE demo = ? AND event = ? AND student = ?')
+    const participants = state.registrations.flatMap(({ studentId, achievement }) => {
+      if (!achievement || achievement.event.id !== eventId) return []
+      const row = saved.get(demo, eventId, studentId)
+      const student = row ? JSON.parse(String(row.profile)) : state.students.find(s => s.id === studentId)
+      return [{ student, team: achievement.event.team, role: achievement.role, confirmedAt: achievement.confirmedAt }]
+    })
+    if (!participants.length) throw new DomainError(409, 'Ещё никто не отмечен.')
+    return { event, evidenceId: 'DOC-' + event.id, participants }
   }
 
   portfolio(demo: string, actor: string, achievementId?: string): Portfolio {
     const state = this.state(demo)
     checkActor(state.actor, actor)
-    const student = students.find(item => item.id === actor)
-    if (!student) throw new DomainError(403, 'Документы доступны только студенту.')
-    const achievements = state.registrations.flatMap(({ achievement }) =>
-      achievement && (achievementId === undefined || achievement.id === achievementId) ? [achievement] : [])
-    if (!achievements.length) {
-      if (achievementId !== undefined) throw new DomainError(404, 'Документ не найден.')
-      throw new DomainError(409, 'Пока нет подтверждённых достижений.')
+    return portfolioOf(state, achievementId)
+  }
+
+  submitted(demo: string, actor: string, id: number): Portfolio {
+    const state = this.state(demo)
+    checkActor(state.actor, actor)
+    const item = state.submissions.find(row => row.id === id)
+    if (!item) throw new DomainError(404, 'Заявка не найдена.')
+    return { student: item.student, achievements: item.achievements }
+  }
+
+  // Вызывается только для фотографий из уже авторизованного пакета. Прямого URL у фото нет.
+  photos(demo: string, portfolio: Portfolio) {
+    const ids = new Set(portfolio.achievements.map(item => item.photoId))
+    return (id: string) => {
+      if (!ids.has(id)) throw new DomainError(404, 'Фото не найдено.')
+      return clubPhoto(this.db, demo, id)
     }
-    return { student, achievements }
   }
 }

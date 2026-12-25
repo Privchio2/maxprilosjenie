@@ -1,8 +1,14 @@
 import { Award, BadgeCheck, Clock3, Download, FileCheck2, FileText, FolderOpen, Plus } from 'lucide-react'
-import type { CampusEvent, Draft, State, Student } from '../shared/types'
+import { confirmedItems, type CampusEvent, type Change, type Draft, type State, type Student } from '../shared/types'
+import { categories } from '../shared/events'
+import { ProfileEditor } from './events'
+import { ApplicationPanel } from './commission'
 import { date, Poster } from './agenda'
 
 type Props = {
+  switchTo: (id: string) => void
+  pdf: (id: number) => void
+  change: Change
   data: State
   student: Student
   pack: boolean
@@ -14,25 +20,27 @@ type Props = {
   download: () => Promise<void>
 }
 
-export function PortfolioPage({ data, student, pack, busy, go, addDraft, confirm, evidence, download, exported }:
+export function PortfolioPage({ data, student, pack, busy, go, addDraft, confirm, evidence, download, exported, change, switchTo, pdf }:
   Props & { addDraft: () => void }) {
-  const items = data.registrations.flatMap(row => row.achievement ? [row.achievement] : [])
+  const items = confirmedItems(data)
     .sort((a, b) => a.event.category.localeCompare(b.event.category, 'ru') || a.event.date.localeCompare(b.event.date))
   const pending = data.events.filter(event => data.registrations.some(row => row.eventId === event.id && !row.achievement))
 
   return <div className="stack">
     <h1>{pack ? 'Пакет ПГАС' : 'Профиль'}</h1>
     <div className="identity row">
-      <span className="avatar">{student.name.split(' ').map(part => part[0]).join('')}</span>
+      <span className="avatar">{student.name.split(' ').slice(0, 2).map(part => part[0]).join('')}</span>
       <div><h2>{student.name}</h2><small>{student.group} · {student.department}</small></div>
     </div>
+    {!pack && <ProfileEditor data={data} busy={busy} change={change}/>}
     {pack && <div className="package row">
       <FolderOpen/><span><strong>Осенний семестр 2026</strong><small>Подтверждённых записей · {items.length}</small></span>
     </div>}
     {items.length > 0
       ? <>
+        {pack && <ApplicationPanel data={data} busy={busy} change={change} switchTo={switchTo} pdf={pdf}/>}
         <h2>{pack ? 'Перечень и приложения' : 'Мои достижения'}</h2>
-        {items.map(({ event, id, role, confirmedAt, confirmedBy }, index) =>
+        {items.map(({ event, id, role, confirmedAt, confirmedBy, points, regulation, photoId }, index) =>
           <article key={id} className="card achievement stack">
             {pack
               ? <small>Приложение {index + 1} · {event.category}</small>
@@ -44,6 +52,9 @@ export function PortfolioPage({ data, student, pack, busy, go, addDraft, confirm
               </div>
             </div>
             <div className="row"><Award size={20}/>{event.award}</div>
+            {regulation && <small>Пример основания · п. {regulation} Положения</small>}
+            {points && <small>Демо-баллы за награду · {points}. Итоговую оценку даёт комиссия.</small>}
+            {!event.proof && !photoId && <small>Образец из демо. Баллы за него не начисляются.</small>}
             {!pack && <>
               <small>{confirmedBy} · {new Date(confirmedAt).toLocaleString('ru-RU', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Moscow' })} МСК</small>
               <button className="secondary" disabled={busy} onClick={() => evidence(id)}><FileText/>{event.proof ? 'Открыть документ' : 'Открыть грамоту'}</button>
@@ -51,8 +62,8 @@ export function PortfolioPage({ data, student, pack, busy, go, addDraft, confirm
           </article>)}
         {pack
           ? <>
-            <p>Демо-пакет для самостоятельной проверки. Файл останется у вас, отправки в комиссию нет.</p>
-            <button className="primary" disabled={busy} onClick={download}><Download/>Скачать PDF</button>
+            <small>PDF содержит текущие подтверждения и приложения. Для официальной подачи используйте личный кабинет ВятГУ.</small>
+            <button className="secondary" disabled={busy} onClick={download}><Download/>Скачать PDF</button>
             {exported && <span role="status" className="signup"><FileCheck2/>PDF сформирован</span>}
           </>
           : <button className="primary" onClick={() => go('ПГАС')}><FolderOpen/>Собрать пакет</button>}
@@ -66,6 +77,8 @@ export function PortfolioPage({ data, student, pack, busy, go, addDraft, confirm
       {pending.map(event => <div key={event.id} className="card stack">
         <span className="status pending"><Clock3 size={16}/>Ждёт подтверждения</span>
         <strong>{event.title} · {date(event.date)}</strong>
+        {data.registrations.find(r => r.eventId === event.id)?.teamName &&
+          <small>Команда · {data.registrations.find(r => r.eventId === event.id)?.teamName}</small>}
         <p>Участие должен подтвердить организатор.</p>
         <button className="secondary" disabled={busy} onClick={() => confirm(event)}>Перейти к организатору</button>
       </div>)}
@@ -82,7 +95,7 @@ export function PortfolioPage({ data, student, pack, busy, go, addDraft, confirm
   </div>
 }
 
-export function DraftForm({ events, save, busy }: { events: CampusEvent[]; save: (draft: Draft) => void; busy: boolean }) {
+export function DraftForm({ save, busy }: { save: (draft: Draft) => void; busy: boolean }) {
   return <form className="stack" onSubmit={e => {
     e.preventDefault()
     const fields = new FormData(e.currentTarget)
@@ -101,7 +114,7 @@ export function DraftForm({ events, save, busy }: { events: CampusEvent[]; save:
       <input name="date" type="date" required min="2026-09-01" max="2026-12-31"/>
     </label>
     <label className="field">Направление
-      <select name="category">{events.map(event => <option key={event.id}>{event.category}</option>)}</select>
+      <select name="category">{categories.map(c => <option key={c.name}>{c.name}</option>)}</select>
     </label>
     <button className="primary" disabled={busy}>Сохранить черновик</button>
   </form>

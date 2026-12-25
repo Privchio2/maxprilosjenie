@@ -1,7 +1,11 @@
+import type { EventAction, EventOptions, EventState, RegistrationOptions } from './events.ts'
+import type { ClubAction, ClubState } from './club.ts'
+
 export const brand = 'Заслуга'
 export const tagline = 'Достижения, которые не потеряются'
 
 export interface Student {
+  email?: string
   code: string
   id: string
   name: string
@@ -9,7 +13,7 @@ export interface Student {
   department: string
 }
 
-export interface CampusEvent {
+export interface CampusEvent extends EventOptions {
   id: string
   title: string
   date: string // YYYY-MM-DD
@@ -26,6 +30,11 @@ export interface CampusEvent {
 }
 
 export interface Achievement {
+  evidenceId?: string
+  regulation?: string
+  note?: string
+  points?: number
+  photoId?: string
   id: string
   event: CampusEvent
   role: string
@@ -38,7 +47,7 @@ export interface Participation {
   role: string
 }
 
-export interface Registration {
+export interface Registration extends RegistrationOptions {
   eventId: string
   studentId: string
   achievement: Achievement | null
@@ -59,8 +68,28 @@ export interface Application {
   receivedAt: string | null
 }
 
-export interface State {
-  actor: string // 'organizer', 'office' или id студента
+export type Decision = 'approved' | 'rejected' | 'revision' | 'reserve'
+
+export interface Submission extends Portfolio {
+  id: number
+  sentAt: string
+  status: Decision | 'pending'
+  comment: string
+  decidedAt: string | null
+  readAt: string | null
+}
+
+export interface Roster {
+  event: CampusEvent
+  evidenceId: string
+  participants: { student: Student; role: string; team: string; confirmedAt: string }[]
+}
+
+export interface State extends EventState {
+  actor: string
+  club: ClubState
+  clubItems: Achievement[]
+  submissions: Submission[]
   students: Student[]
   events: CampusEvent[]
   registrations: Registration[] // только свои у студента, все у организатора
@@ -69,6 +98,11 @@ export interface State {
 }
 
 export type Action =
+  | EventAction
+  | ClubAction
+  | { type: 'submitPgas' }
+  | { type: 'reviewPgas'; id: number; decision: Decision; comment: string }
+  | { type: 'readPgas'; id: number }
   | { type: 'switch'; actor: string }
   | { type: 'register'; eventId: string }
   | { type: 'confirm'; eventId: string; participants: Participation[]; evidence: 'sample' }
@@ -80,4 +114,10 @@ export type Action =
 export interface Portfolio {
   student: Student
   achievements: Achievement[]
+}
+
+export type Change = (action: Action, done: () => void) => void
+
+export function confirmedItems(state: State): Achievement[] {
+  return [...state.registrations.flatMap(r => r.achievement ? [r.achievement] : []), ...state.clubItems]
 }

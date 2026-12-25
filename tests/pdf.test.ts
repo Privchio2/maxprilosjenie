@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
+import { mkdtempSync, writeFileSync, unlinkSync, rmdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
 import { evidencePdf, packagePdf } from '../server/pdf.ts'
 import { events, students } from '../server/seed.ts'
@@ -42,7 +45,11 @@ test('Длинный перечень занимает две страницы, 
 test('Кириллица, семь граф, нумерация и персональные доказательства читаются в PDF', async t => {
   const pdf = await packagePdf({ student, achievements: [...achievements].reverse() })
   checkPdf(pdf, 2 * achievements.length)
-  const result = spawnSync('pdftotext', ['-raw', '-enc', 'UTF-8', '-', '-'], { input: pdf, encoding: 'utf8' })
+  // В Windows утилита Xpdf из комплекта Git принимает на вход только путь к файлу.
+  const dir = mkdtempSync(join(tmpdir(), 'pgas-'))
+  writeFileSync(join(dir, 'test.pdf'), pdf)
+  t.after(() => { unlinkSync(join(dir, 'test.pdf')); rmdirSync(dir) })
+  const result = spawnSync('pdftotext', ['-raw', '-enc', 'UTF-8', 'test.pdf', '-'], { cwd: dir, encoding: 'utf8' })
   if (result.error && 'code' in result.error && result.error.code === 'ENOENT') {
     return t.skip('Для извлечения текста установите pdftotext из Poppler')
   }

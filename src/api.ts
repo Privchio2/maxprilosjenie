@@ -56,6 +56,14 @@ export async function downloadPackage(actor: string): Promise<void> {
   window.dispatchEvent(new Event('demo-export'))
 }
 
+export async function downloadRoster(actor: string, eventId: string) {
+  saveFile(await (await request('roster/' + encodeURIComponent(eventId), actor)).blob(), 'roster.pdf')
+}
+
+export async function downloadSubmission(actor: string, id: number) {
+  saveFile(await (await request('pgas/' + id, actor)).blob(), 'pgas-' + id + '.pdf')
+}
+
 export async function viewEvidence(actor: string, achievementId: string): Promise<void> {
   const path = 'evidence/' + encodeURIComponent(achievementId)
   if (navigator.pdfViewerEnabled === false) {

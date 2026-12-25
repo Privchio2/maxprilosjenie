@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module'
 import PDFDocument from 'pdfkit'
-import { brand, type Achievement, type Portfolio, type Student } from '../shared/types.ts'
+import { brand, type Achievement, type Portfolio, type Roster, type Student } from '../shared/types.ts'
 
 // Embedded fonts keep Cyrillic selectable even on a phone without these fonts.
 const resolve = createRequire(import.meta.url).resolve
@@ -77,7 +77,7 @@ function listPage(doc: PDFKit.PDFDocument, student: Student, category: string) {
     [student.name, student.group, student.department].join('   ·   '), left, 77, center,
   )
   font(doc, 9, false, '#333333').text(
-    'Номер строки совпадает с номером приложения. Нажмите на строку для перехода. Пункт Положения уточняет вуз.',
+    'Нажмите на строку для перехода к приложению. Пункты Положения приведены для примера и требуют проверки.',
     left, 515, { width },
   )
   return 106 + row(doc, 106, columns.map(([title]) => title), true)
@@ -85,10 +85,10 @@ function listPage(doc: PDFKit.PDFDocument, student: Student, category: string) {
 
 function list(doc: PDFKit.PDFDocument, student: Student, items: Achievement[]) {
   let y = 0
-  items.forEach(({ event, role }, index) => {
+  items.forEach(({ event, role, regulation }, index) => {
     if (items[index - 1]?.event.category !== event.category) y = listPage(doc, student, event.category)
     const cells = [
-      String(index + 1), 'Пример', [event.title, event.team, date(event.date)].filter(Boolean).join(', '),
+      String(index + 1), regulation || 'Пример', [event.title, event.team, date(event.date)].filter(Boolean).join(', '),
       event.proof ? '—' : event.award, event.level || '—', role || '—', event.category.toLowerCase(),
     ]
     let height = row(doc, y, cells)
@@ -109,7 +109,15 @@ function timeLabel(iso: string) {
   }) + ' МСК'
 }
 
-function certificate(doc: PDFKit.PDFDocument, student: Student, item: Achievement, number?: number) {
+type ReadPhoto = (id: string) => Buffer
+
+function fit(doc: PDFKit.PDFDocument, text: string, x: number, y: number, w: number, h: number,
+  size: number, heavy = false, color = ink, align: 'center' | 'left' = 'left') {
+  while (font(doc, size, heavy, color).heightOfString(text, { width: w }) > h && size > 8) size -= .5
+  doc.text(text, x, y, { width: w, align })
+}
+
+function certificate(doc: PDFKit.PDFDocument, student: Student, item: Achievement, number?: number, photo?: ReadPhoto) {
   const { event, role, confirmedAt, confirmedBy } = item
   startPage(doc, number ? `ПРИЛОЖЕНИЕ № ${number}  /  ОБРАЗЕЦ` : 'ПОДТВЕРЖДЕНИЕ  /  ОБРАЗЕЦ')
 
@@ -118,17 +126,32 @@ function certificate(doc: PDFKit.PDFDocument, student: Student, item: Achievemen
     font(doc, 11, true, accent).text('← К перечню', left + 150, 31, { goTo: `row-${number}` })
   }
 
+  if (item.evidenceId) {
+    font(doc, 9, false, muted).text('Документ · ' + item.evidenceId, left, 524, { width, align: 'center' })
+  }
+
+  if (item.photoId) {
+    if (!photo) throw new Error('Для награды требуется фотография')
+    const column = 366
+    doc.image(photo(item.photoId), left + 390, 79, { fit: [380, 420], align: 'center', valign: 'center' })
+    fit(doc, event.award, left, 82, column, 65, 20, true, accent)
+    fit(doc, student.name, left, 151, column, 44, 16, true)
+    fit(doc, student.group + ' · ' + role, left, 202, column, 46, 12)
+    fit(doc, [event.title, event.team, date(event.date), event.level].filter(Boolean).join(' · '),
+      left, 259, column, 102, 13)
+    fit(doc, 'Подтвердил(а) · ' + confirmedBy + '\n' + timeLabel(confirmedAt), left, 382, column, 62, 11, false, muted)
+    fit(doc, 'Баллы в демо · ' + (item.points ?? 0) + '\nОценку по Положению определяет комиссия.',
+      left, 450, column, 52, 11, true, accent)
+    return
+  }
   if (event.proof) {
     font(doc, 18, true, ink).text(event.award, left, 105, { width, align: 'center' })
     font(doc, 12, false, ink).text(
       [student.code, student.name, student.group, student.department].join(' · '), left, 158, { width },
     )
-    font(doc, 13).text(
-      'Организатор подтверждает участие в мероприятии. ' + event.title + ' (' + date(event.date) + ').',
-      left, 212, { width, lineGap: 4 },
-    )
-    font(doc, 12).text([event.team, 'Роль — ' + role, 'Уровень — ' + event.level].filter(Boolean).join('\n'),
-      left, 277, { width, lineGap: 6 })
+    fit(doc, event.title + ' (' + date(event.date) + ')', left, 212, width, 56, 14, true)
+    fit(doc, [event.team, 'Функция студента — ' + role, 'Уровень — ' + event.level].filter(Boolean).join('\n'),
+      left, 277, width, 95, 13)
     font(doc, 12, true).text(confirmedBy, left, 388)
     font(doc, 10, false, muted).text('Участие подтверждено · ' + timeLabel(confirmedAt), left, 414)
     return
@@ -152,7 +175,7 @@ function certificate(doc: PDFKit.PDFDocument, student: Student, item: Achievemen
   center([event.title, event.team].filter(Boolean).join('  ·  '), 178, 16, true)
   center(`${date(event.date)}   ·   ${event.level} уровень`, 236, 12, false, muted)
   doc.moveTo(361, 269).lineTo(481, 269).lineWidth(1).stroke('#B6B7E2')
-  center(student.name, 293, 24, true)
+  fit(doc, student.name, left + 130, 282, width - 260, 49, 24, true, ink, 'center')
   center(`${role}   ·   Группа ${student.group}`, 338, 14)
   center('Участие подтверждено', 401, 12, true, '#15724E')
   center(confirmedBy + '   ·   ' + timeLabel(confirmedAt), 425, 11, false, muted)
@@ -179,17 +202,43 @@ function render(title: string, draw: (doc: PDFKit.PDFDocument) => void): Promise
   })
 }
 
-export async function packagePdf({ student, achievements }: Portfolio): Promise<Buffer> {
+export async function packagePdf({ student, achievements }: Portfolio, photo?: ReadPhoto): Promise<Buffer> {
   if (!achievements.length) throw new Error('Нет подтверждённых достижений')
   const items = [...achievements].sort((a, b) =>
     a.event.category.localeCompare(b.event.category, 'ru') || a.event.date.localeCompare(b.event.date),
   )
   return render('Пакет ПГАС · Демо', doc => {
     list(doc, student, items)
-    items.forEach((item, index) => certificate(doc, student, item, index + 1))
+    items.forEach((item, index) => certificate(doc, student, item, index + 1, photo))
   })
 }
 
-export function evidencePdf(student: Student, achievement: Achievement): Promise<Buffer> {
-  return render('Подтверждение участия · Демо', doc => certificate(doc, student, achievement))
+export function evidencePdf(student: Student, achievement: Achievement, photo?: ReadPhoto): Promise<Buffer> {
+  return render('Подтверждение участия · Демо', doc => certificate(doc, student, achievement, undefined, photo))
+}
+
+export function rosterPdf({ event, evidenceId, participants }: Roster): Promise<Buffer> {
+  return render('Ведомость участников · Демо', doc => {
+    for (let i = 0; i < participants.length; i += 5) {
+      startPage(doc, 'ВЕДОМОСТЬ УЧАСТНИКОВ  /  ОБРАЗЕЦ')
+      fit(doc, event.title, left, 76, width, 47, 18, true)
+      fit(doc, [date(event.date), event.organizer, event.level].join('  ·  '), left, 126, width, 30, 12)
+      font(doc, 10, false, muted).text('Документ · ' + evidenceId, left, 163)
+      doc.roundedRect(left, 192, width, 32, 6).fill(pale)
+      const cols = [32, 264, 100, 142, 105, 127]
+      function lineOfText(values: string[], y: number, header = false) {
+        let x = left
+        cols.forEach((w, index) => {
+          fit(doc, values[index], x + 6, y, w - 12, header ? 24 : 48, header ? 10 : 11, header, header ? accent : ink)
+          x += w
+        })
+      }
+      lineOfText(['№', 'ФИО', 'Группа', 'Команда / номер', 'Функция', 'Отметка'], 201, true)
+      participants.slice(i, i + 5).forEach(({ student, role, team, confirmedAt }, index) => {
+        const y = 230 + index * 60
+        lineOfText([String(i + index + 1), student.name, student.group, team || '—', role, timeLabel(confirmedAt)], y)
+        doc.moveTo(left, y + 51).lineTo(left + width, y + 51).lineWidth(.7).stroke(line)
+      })
+    }
+  })
 }

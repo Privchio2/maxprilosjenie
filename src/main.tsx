@@ -12,10 +12,13 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
   BadgeCheck, Building2, CalendarDays, MessageCircle, Check, ChevronDown, CircleAlert, Files, RefreshCw,
-  RotateCcw, UserRound, UsersRound, X,
+  RotateCcw, UserRound, UsersRound, X, Drama, ClipboardCheck,
 } from 'lucide-react'
 import { brand, tagline, type Action, type CampusEvent, type State } from '../shared/types'
-import { act, downloadPackage, getState, viewEvidence } from './api'
+import { act, downloadPackage, downloadRoster, downloadSubmission, getState, viewEvidence } from './api'
+import { clubActors } from '../shared/club'
+import { ClubPage } from './club'
+import { Commission } from './commission'
 import { Agenda, EventDetails } from './agenda'
 import { Organizer } from './organizer'
 import { DraftForm, PortfolioPage } from './portfolio'
@@ -88,8 +91,9 @@ function App() {
   }
   function load() {
     void run(async () => {
-      setData(await getState())
-      go('Афиша')
+      const state = await getState()
+      setData(state)
+      go(state.submissions[0]?.decidedAt && !state.submissions[0]?.readAt ? 'ПГАС' : 'Афиша')
     })
   }
   useEffect(load, [])
@@ -110,6 +114,12 @@ function App() {
   const { actor, students, events, registrations } = data
   const organizer = actor === 'organizer'
   const office = actor === 'office'
+  const commission = actor === 'commission'
+  const club = clubActors.some(person => person.id === actor)
+  const label = organizer ? 'Организатор' : office ? 'Сотрудник' : commission ? 'Комиссия'
+    : actor === 'club' ? 'Студклуб' : club ? 'Номер' : 'Студент'
+  const unread = data.submissions[0]?.decidedAt && !data.submissions[0]?.readAt
+  const submittedPdf = (id: number) => void run(() => downloadSubmission(actor, id))
   const student = students.find(item => item.id === actor)
   const returnId = previous.current || students[0].id
   const activeEvent = events.find(item => item.id === eventId) || events[0]
@@ -126,27 +136,31 @@ function App() {
     change({ type: 'switch', actor: next }, () => {
       if (student) previous.current = actor
       select(from?.id || '')
-      go(next === 'organizer' ? 'Афиша' : office || next === 'office' ? 'Справки' : 'Профиль')
+      go(next === 'organizer' ? 'Афиша' : commission ? 'ПГАС' : office || next === 'office' ? 'Справки' : 'Профиль')
     })
   }
   function register(event: CampusEvent) {
     change({ type: 'register', eventId: event.id }, () => show({ kind: 'registered', event }))
   }
   const actionAfterSignup = (event: CampusEvent) => switchTo('organizer', event)
-  const initials = (name: string) => name.split(' ').map(part => part[0]).join('')
+  const initials = (name: string) => name.split(' ').slice(0, 2).map(part => part[0]).join('')
 
   return <>
     <div className="app" inert={!!overlay} aria-busy={busy}>
       <header className="app-bar">
         <div className="brand"><img alt="" src="/art/brand.svg" width="34" height="34"/>{brand}</div>
         <button className="role-btn" onClick={() => show({ kind: 'roles' })} aria-haspopup="dialog">
-          Демо · {organizer ? 'Организатор' : office ? 'Сотрудник' : 'Студент'} <ChevronDown size={16}/>
+          Демо · {label} <ChevronDown size={16}/>
         </button>
       </header>
       <main className="content" ref={content}>
-        {office ? <Inbox data={data} busy={busy} change={change} switchTo={switchTo}/>
+        {club ? <ClubPage key={actor} data={data} busy={busy} change={change} switchTo={switchTo}/>
+          : commission ? <Commission data={data} busy={busy} change={change} switchTo={switchTo} pdf={submittedPdf}/>
+          : office ? <Inbox data={data} busy={busy} change={change} switchTo={switchTo}/>
           : organizer
           ? <Organizer key={activeEvent.id} event={activeEvent} data={data} busy={busy}
+              change={change} roster={() => void run(() => downloadRoster(actor, activeEvent.id))}
+              onCreated={id => { select(id); content.current?.scrollTo(0, 0) }}
               select={id => { select(id); content.current?.scrollTo(0, 0) }}
               confirm={participants => change({
                 type: 'confirm', eventId: activeEvent.id, participants, evidence: 'sample',
@@ -160,9 +174,10 @@ function App() {
           : tab === 'Справки'
             ? <Requests key={actor} data={data} busy={busy} student={student!} change={change} switchTo={switchTo}/>
           : tab === 'Афиша'
-            ? <Agenda data={data} register={register} busy={busy}
+            ? <Agenda data={data} register={register} busy={busy} change={change}
                 open={event => show({ kind: 'details', event })}/>
             : <PortfolioPage key={actor + tab} data={data} student={student!} pack={tab === 'ПГАС'}
+                change={change} switchTo={switchTo} pdf={submittedPdf}
                 go={go} busy={busy} addDraft={() => show({ kind: 'draft' })}
                 confirm={actionAfterSignup}
                 evidence={id => void run(() => viewEvidence(actor, id))}
@@ -175,7 +190,7 @@ function App() {
       {student && <nav aria-label="Разделы">
         {tabs.map(([name, Icon]) =>
           <button key={name} onClick={() => go(name)} aria-current={tab === name ? 'page' : undefined}>
-            <Icon size={22} />{name}
+            <Icon size={22} />{name}{name === 'ПГАС' && unread && <i className="unread" title="Новое решение"/>}
           </button>)}
       </nav>}
     </div>
@@ -192,8 +207,19 @@ function App() {
             </button>)}
           <button onClick={() => switchTo('organizer')} disabled={busy}>
             <span className="avatar"><UsersRound /></span>
-            <span>Организатор<small>Подтверждение участия</small></span>
+            <span>Организатор<small>Мероприятия и посещаемость</small></span>
             {organizer && <Check aria-label="Выбрано"/>}
+          </button>
+          {clubActors.map(person =>
+            <button key={person.id} disabled={busy} onClick={() => switchTo(person.id)}>
+              <span className="avatar"><Drama/></span>
+              <span>{person.name}<small>{person.id === 'club' ? 'Состав и назначение руководителей' : 'Руководитель номера'}</small></span>
+              {actor === person.id && <Check aria-label="Выбрано"/>}
+            </button>)}
+          <button onClick={() => switchTo('commission')} disabled={busy}>
+            <span className="avatar"><ClipboardCheck/></span>
+            <span>Комиссия ПГАС<small>Проверка пакетов и решения</small></span>
+            {commission && <Check aria-label="Выбрано"/>}
           </button>
           <button onClick={() => switchTo('office')} disabled={busy}>
             <span className="avatar"><Building2/></span>
@@ -213,7 +239,7 @@ function App() {
         })}>Да, сбросить</button>
         <button className="link" onClick={close}>Отмена</button>
       </>}
-      {overlay.kind === 'details' && <EventDetails event={overlay.event} busy={busy} register={register}
+      {overlay.kind === 'details' && <EventDetails event={overlay.event} busy={busy} register={register} data={data} change={change}
         registration={registrations.find(row => row.eventId === overlay.event.id)} profile={() => go('Профиль')}/>}
       {overlay.kind === 'registered' && <>
         <BadgeCheck className="success-icon"/>
@@ -231,7 +257,7 @@ function App() {
         <small className="center">{currentStudent.name} · {currentStudent.group}</small>
         <button className="link" onClick={close}>Остаться организатором</button>
       </>}
-      {overlay.kind === 'draft' && <DraftForm events={events} busy={busy}
+      {overlay.kind === 'draft' && <DraftForm busy={busy}
         save={draft => change({ type: 'draft', draft }, () => show(null))}/>}
     </Sheet>}
     {notice}

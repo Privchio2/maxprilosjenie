@@ -1,20 +1,15 @@
 import { useState } from 'react'
 import { ArrowUpRight, BadgeCheck, CalendarDays, ChevronRight, Clock3, MapPin, Ticket } from 'lucide-react'
-import type { CampusEvent, Registration, State } from '../shared/types'
+import type { CampusEvent, Change, Registration, State } from '../shared/types'
+import { categories } from '../shared/events'
+import { TeamForm } from './events'
 
-const covers: Record<string, [string, string]> = {
-  premiere: ['festival', 'Творчество'],
-  run: ['run', 'Спорт'],
-  impulse: ['impulse', 'Наука'],
-  eco: ['eco', 'Общество'],
-  algo: ['algo', 'Учёба'],
-}
+const direction = (event: CampusEvent) => categories.find(c => c.name === event.category)
 export const date = (value: string) => new Date(value + 'T12:00:00')
   .toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })
-const direction = (event: CampusEvent) => covers[event.id]?.[1] || event.category
 
 export function Poster({ event }: { event: CampusEvent }) {
-  return <img alt="" className="poster" src={'/art/' + (covers[event.id]?.[0] || 'festival') + '.svg'}/>
+  return <img alt="" className="poster" src={'/art/' + (direction(event)?.art || 'festival') + '.svg'}/>
 }
 
 function status(registration: Registration) {
@@ -26,6 +21,7 @@ function status(registration: Registration) {
 type AgendaProps = {
   data: State
   busy: boolean
+  change: Change
   register: (event: CampusEvent) => void
   open: (event: CampusEvent) => void
 }
@@ -35,13 +31,14 @@ export function Agenda({ data: { events, registrations }, busy, register, open }
   const visible = events.filter(event => !filter || event.category === filter)
   const featured = visible.find(event => event.id === 'premiere')
   const others = visible.filter(event => event !== featured)
+    .sort((a, b) => Number(!!b.custom) - Number(!!a.custom))
   const find = (event: CampusEvent) => registrations.find(entry => entry.eventId === event.id)
   const signup = featured && find(featured)
 
   return <div className="stack agenda">
     <div className="row heading"><h1>Афиша</h1><span>Осень 2026</span></div>
     <div role="group" aria-label="Направление" className="filters">
-      {[['', 'Все'], ...events.map(event => [event.category, direction(event)])].map(([category, label]) =>
+      {[['', 'Все'], ...categories.map(c => [c.name, c.label])].map(([category, label]) =>
         <button key={category} aria-pressed={category === filter} onClick={e => {
           setFilter(category)
           e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -69,7 +66,10 @@ export function Agenda({ data: { events, registrations }, busy, register, open }
             <span className="event-info">
               <small>{date(event.date)} · {event.time}</small>
               <strong>{event.title}</strong>
-              {entry ? <span className="signup">{status(entry)}</span> : <small>{direction(event)} · {event.place}</small>}
+              {entry ? <span className="signup">{status(entry)}</span> : <small>
+                {event.closed ? 'Запись закрыта' : event.format === 'team' ? 'Командная запись' : direction(event)?.label}
+                {' · '}{event.place}
+              </small>}
             </span>
             <ChevronRight className="muted" size={19}/>
           </button>
@@ -79,13 +79,13 @@ export function Agenda({ data: { events, registrations }, busy, register, open }
   </div>
 }
 
-type DetailsProps = Pick<AgendaProps, 'busy' | 'register'> & {
+type DetailsProps = Pick<AgendaProps, 'busy' | 'register' | 'change' | 'data'> & {
   event: CampusEvent
   registration?: Registration
   profile: () => void
 }
 
-export function EventDetails({ event, registration, register, profile, busy }: DetailsProps) {
+export function EventDetails({ event, registration, register, profile, busy, data, change }: DetailsProps) {
   return <>
     <h2 id="sheet-title">{event.title}</h2>
     <div className="row">
@@ -97,11 +97,17 @@ export function EventDetails({ event, registration, register, profile, busy }: D
       </div>
     </div>
     <p>{event.description}</p>
+    <small>{event.category} · {event.group ? 'Группа ' + event.group : 'Все группы'}
+      {event.format === 'team' ? ' · Команда до ' + event.maxTeamSize + ' чел.' : ' · Личная запись'}</small>
     {registration
       ? <>
         <span className="signup">{status(registration)}</span>
+        {registration.teamName && <strong>{registration.teamName} · {registration.captain ? 'Капитан' : 'Участник'}</strong>}
         <button className="primary" onClick={profile}>Открыть профиль</button>
       </>
+      : event.closed ? <strong>Мероприятие завершено. Запись закрыта.</strong>
+      : event.format === 'team'
+      ? <TeamForm data={data} event={event} change={change} profile={profile} busy={busy}/>
       : <button className="primary" disabled={busy} onClick={() => register(event)}><Ticket/>Записаться</button>}
   </>
 }
