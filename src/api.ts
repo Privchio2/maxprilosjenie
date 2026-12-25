@@ -41,24 +41,33 @@ function temporaryUrl(file: Blob) {
   return url
 }
 
-export async function downloadPackage(actor: string): Promise<void> {
-  const file = await (await request('package', actor)).blob()
+function saveFile(file: Blob, filename: string) {
   const link = document.createElement('a')
   link.href = temporaryUrl(file)
-  link.download = 'pgas.pdf'
+  link.download = filename
   document.body.append(link)
   link.click()
   link.remove()
+}
+
+export async function downloadPackage(actor: string): Promise<void> {
+  const file = await (await request('package', actor)).blob()
+  saveFile(file, 'pgas.pdf')
   window.dispatchEvent(new Event('demo-export'))
 }
 
 export async function viewEvidence(actor: string, achievementId: string): Promise<void> {
+  const path = 'evidence/' + encodeURIComponent(achievementId)
+  if (navigator.pdfViewerEnabled === false) {
+    saveFile(await (await request(path, actor)).blob(), 'evidence.pdf')
+    return
+  }
   // Open before the first await so the browser still recognises a user gesture.
   const tab = window.open('about:blank', '_blank')
   if (!tab) throw new Error('Разрешите открывать новые вкладки для просмотра грамоты.')
   tab.opener = null
   try {
-    const file = await (await request('evidence/' + encodeURIComponent(achievementId), actor)).blob()
+    const file = await (await request(path, actor)).blob()
     tab.location.replace(temporaryUrl(file))
   } catch (error) {
     tab.close()

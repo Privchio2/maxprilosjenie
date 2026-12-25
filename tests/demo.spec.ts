@@ -25,12 +25,18 @@ test('Афиша → подтверждение организатором → �
   await expect(page.getByText(/18 октября.*Ведущий/)).toBeVisible()
   await screenshot('profile')
   const proof = page.waitForResponse('**/api/evidence/premiere-mira')
-  const popup = page.waitForEvent('popup')
-  await button('Открыть грамоту').click()
+  if (await page.evaluate(() => navigator.pdfViewerEnabled)) {
+    const popup = page.waitForEvent('popup')
+    await button('Открыть грамоту').click()
+    const tab = await popup
+    await tab.waitForURL(/^blob:/, { waitUntil: 'commit' })
+    await tab.close()
+  } else {
+    const evidence = page.waitForEvent('download')
+    await button('Открыть грамоту').click()
+    expect((await evidence).suggestedFilename()).toBe('evidence.pdf')
+  }
   expect((await proof).headers()['content-type']).toBe('application/pdf')
-  const tab = await popup
-  await tab.waitForURL(/^blob:/, { waitUntil: 'commit' })
-  await tab.close()
   await button('Собрать пакет').click()
   await expect(button('Скачать PDF')).toBeVisible()
   await screenshot('package')
