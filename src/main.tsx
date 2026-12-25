@@ -1,0 +1,230 @@
+import '@fontsource/manrope/cyrillic-400.css'
+import '@fontsource/manrope/latin-400.css'
+import '@fontsource/manrope/cyrillic-500.css'
+import '@fontsource/manrope/latin-500.css'
+import '@fontsource/manrope/cyrillic-600.css'
+import '@fontsource/manrope/latin-600.css'
+import '@fontsource/manrope/cyrillic-700.css'
+import '@fontsource/manrope/latin-700.css'
+import '@fontsource/manrope/cyrillic-800.css'
+import '@fontsource/manrope/latin-800.css'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { createRoot } from 'react-dom/client'
+import {
+  BadgeCheck, CalendarDays, Check, ChevronDown, CircleAlert, Files, RefreshCw,
+  RotateCcw, UserRound, UsersRound, X,
+} from 'lucide-react'
+import { brand, tagline, type Action, type CampusEvent, type State } from '../shared/types'
+import { act, downloadPackage, getState, viewEvidence } from './api'
+import { Agenda, EventDetails } from './agenda'
+import { Organizer } from './organizer'
+import { DraftForm, PortfolioPage } from './portfolio'
+import './app.css'
+
+type Tab = 'Афиша' | 'Профиль' | 'ПГАС'
+const tabs = [
+  ['Афиша', CalendarDays],
+  ['Профиль', UserRound],
+  ['ПГАС', Files],
+] as const
+
+type Overlay =
+  | { kind: 'roles' | 'reset' | 'draft' }
+  | { kind: 'details' | 'registered' | 'confirmed'; event: CampusEvent }
+
+function Sheet({ children, close }: { children: ReactNode; close: () => void }) {
+  const panel = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const target = document.activeElement
+    panel.current?.focus()
+    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') close() }
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('keydown', escape)
+      if (target instanceof HTMLElement) target.focus({ preventScroll: true })
+    }
+  }, [close])
+
+  return <div className="backdrop" onClick={e => { if (e.target === e.currentTarget) close() }}>
+    <div role="dialog" aria-modal="true" aria-labelledby="sheet-title" className="sheet stack" ref={panel} tabIndex={-1}>
+      <button className="icon-btn close-sheet" aria-label="Закрыть" onClick={close}><X /></button>
+      {children}
+    </div>
+  </div>
+}
+
+function App() {
+  const [data, setData] = useState<State>()
+  const [tab, setTab] = useState<Tab>('Афиша')
+  const [overlay, show] = useState<Overlay | null>(null)
+  const [eventId, select] = useState('')
+  const [error, setError] = useState('')
+  const [exported, setExported] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const content = useRef<HTMLElement>(null)
+  const previous = useRef('')
+
+  const go = (next: Tab) => {
+    setExported(false)
+    setTab(next)
+    show(null)
+    setError('')
+    content.current?.scrollTo(0, 0)
+  }
+
+  async function run(task: () => Promise<void>) {
+    if (busy) return
+    setBusy(true)
+    setError('')
+    try {
+      await task()
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Не удалось выполнить действие')
+    } finally {
+      setBusy(false)
+    }
+  }
+  function load() {
+    void run(async () => {
+      setData(await getState())
+      go('Афиша')
+    })
+  }
+  useEffect(load, [])
+
+  const notice = error && <div role="alert" className="notice">
+    <CircleAlert />
+    <span>{error}</span>
+    <button className="icon-btn" title="Обновить данные" aria-label="Обновить данные" onClick={load}><RefreshCw /></button>
+    {data && <button className="icon-btn" aria-label="Скрыть ошибку" onClick={() => setError('')}><X /></button>}
+  </div>
+  if (!data) return <div className="splash stack">
+    <img alt="" src="/art/brand.svg" width="56" height="56"/>
+    <h1>{brand}</h1>
+    <p>{tagline}</p>
+    {notice || <span role="status">Загружаем афишу…</span>}
+  </div>
+
+  const { actor, students, events, registrations } = data
+  const organizer = actor === 'organizer'
+  const student = students.find(item => item.id === actor)
+  const returnId = previous.current || students[0].id
+  const activeEvent = events.find(item => item.id === eventId) || events[0]
+  const currentStudent = students.find(item => item.id === returnId)!
+  const close = () => { if (!busy) { show(null); setError('') } }
+  function change(action: Action, done: () => void) {
+    void run(async () => {
+      setData(await act(actor, action))
+      done()
+    })
+  }
+  function switchTo(next: string, from?: CampusEvent) {
+    if (actor === next) return close()
+    change({ type: 'switch', actor: next }, () => {
+      if (!organizer) previous.current = actor
+      select(from?.id || '')
+      go(next === 'organizer' ? 'Афиша' : 'Профиль')
+    })
+  }
+  function register(event: CampusEvent) {
+    change({ type: 'register', eventId: event.id }, () => show({ kind: 'registered', event }))
+  }
+  const actionAfterSignup = (event: CampusEvent) => switchTo('organizer', event)
+  const initials = (name: string) => name.split(' ').map(part => part[0]).join('')
+
+  return <>
+    <div className="app" inert={!!overlay} aria-busy={busy}>
+      <header className="app-bar">
+        <div className="brand"><img alt="" src="/art/brand.svg" width="34" height="34"/>{brand}</div>
+        <button className="role-btn" onClick={() => show({ kind: 'roles' })} aria-haspopup="dialog">
+          Демо · {organizer ? 'Организатор' : 'Студент'} <ChevronDown size={16}/>
+        </button>
+      </header>
+      <main className="content" ref={content}>
+        {organizer
+          ? <Organizer key={activeEvent.id} event={activeEvent} data={data} busy={busy}
+              select={id => { select(id); content.current?.scrollTo(0, 0) }}
+              confirm={participants => change({
+                type: 'confirm', eventId: activeEvent.id, participants, evidence: 'sample',
+              }, () => {
+                if (!participants.some(person => person.studentId === returnId)) {
+                  previous.current = participants[0].studentId
+                }
+                show({ kind: 'confirmed', event: activeEvent })
+              })}
+              returnToStudent={() => switchTo(returnId)}/>
+          : tab === 'Афиша'
+            ? <Agenda data={data} register={register} busy={busy}
+                open={event => show({ kind: 'details', event })}/>
+            : <PortfolioPage key={actor + tab} data={data} student={student!} pack={tab === 'ПГАС'}
+                go={go} busy={busy} addDraft={() => show({ kind: 'draft' })}
+                confirm={actionAfterSignup}
+                evidence={id => void run(() => viewEvidence(actor, id))}
+                exported={exported} download={() => run(async () => {
+                  setExported(false)
+                  await downloadPackage(actor)
+                  setExported(true)
+                })}/>}
+      </main>
+      {!organizer && <nav aria-label="Разделы">
+        {tabs.map(([name, Icon]) =>
+          <button key={name} onClick={() => go(name)} aria-current={tab === name ? 'page' : undefined}>
+            <Icon size={22} />{name}
+          </button>)}
+      </nav>}
+    </div>
+    {overlay && <Sheet key={overlay.kind} close={close}>
+      {overlay.kind === 'roles' && <>
+        <h2 id="sheet-title">Демо-роль</h2>
+        <p>Все данные вымышлены. Переключайтесь между участниками одного семестра.</p>
+        <div className="roles">
+          {students.map(person =>
+            <button key={person.id} onClick={() => switchTo(person.id)} disabled={busy}>
+              <span className="avatar">{initials(person.name)}</span>
+              <span>{person.name}<small>Студент · {person.group}</small></span>
+              {actor === person.id && <Check aria-label="Выбрано"/>}
+            </button>)}
+          <button onClick={() => switchTo('organizer')} disabled={busy}>
+            <span className="avatar"><UsersRound /></span>
+            <span>Организатор<small>Подтверждение участия</small></span>
+            {organizer && <Check aria-label="Выбрано"/>}
+          </button>
+        </div>
+        <button className="link" onClick={() => show({ kind: 'reset' })}><RotateCcw/>Сбросить демо</button>
+      </>}
+      {overlay.kind === 'reset' && <>
+        <h2 id="sheet-title">Сбросить демо?</h2>
+        <p>Все записи, подтверждения и черновики в этом демо вернутся к исходному состоянию.</p>
+        <button className="primary danger" disabled={busy} onClick={() => change({ type: 'reset' }, () => {
+          previous.current = ''
+          select('')
+          go('Афиша')
+        })}>Да, сбросить</button>
+        <button className="link" onClick={close}>Отмена</button>
+      </>}
+      {overlay.kind === 'details' && <EventDetails event={overlay.event} busy={busy} register={register}
+        registration={registrations.find(row => row.eventId === overlay.event.id)} profile={() => go('Профиль')}/>}
+      {overlay.kind === 'registered' && <>
+        <BadgeCheck className="success-icon"/>
+        <h2 id="sheet-title">Вы записаны</h2>
+        <p>{overlay.event.title} · {student?.name}</p>
+        <p>Достижение появится в профиле, когда организатор подтвердит участие. В демо можно сразу перейти к этому шагу.</p>
+        <button className="primary" disabled={busy} onClick={() => actionAfterSignup(overlay.event)}>Перейти к организатору</button>
+        <button className="link" onClick={close}>Остаться на афише</button>
+      </>}
+      {overlay.kind === 'confirmed' && <>
+        <BadgeCheck className="success-icon"/>
+        <h2 id="sheet-title">Участие подтверждено</h2>
+        <p>Грамота добавлена в профили отмеченных участников.</p>
+        <button className="primary" disabled={busy} onClick={() => switchTo(returnId)}>Вернуться в профиль</button>
+        <small className="center">{currentStudent.name} · {currentStudent.group}</small>
+        <button className="link" onClick={close}>Остаться организатором</button>
+      </>}
+      {overlay.kind === 'draft' && <DraftForm events={events} busy={busy}
+        save={draft => change({ type: 'draft', draft }, () => show(null))}/>}
+    </Sheet>}
+    {notice}
+  </>
+}
+
+createRoot(document.getElementById('root')!).render(<App/>)

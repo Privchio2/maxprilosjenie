@@ -1,0 +1,106 @@
+#emulator {
+  display: flex;
+  height: 100vh;
+  height: 100dvh;
+  width: 100%;
+  justify-content: center;
+  align-items: center;
+  gap: clamp(24px, 7vw, 130px);
+  color: #1b2041;
+  background: radial-gradient(ellipse at 70% 20%, #e0e1ff, transparent 55%), #f4f5ff;
+}
+#device-frame {
+  height: 100%;
+  width: 100%;
+  position: relative;
+  min-width: 0;
+  overflow: hidden;
+  transform: translateZ(0);
+}
+#root {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  transform: translateZ(0);
+}
+#emulator .guide { display: none; }
+@media (min-width: 541px) {
+  #device-frame {
+    width: var(--width, 414px);
+    flex-shrink: 0;
+    height: min(932px, 100dvh - 48px);
+    border-radius: 32px;
+    box-shadow: 0 0 0 6px white, 0 26px 84px -24px #28265b63, 0 0 2px 7px #302a8421;
+  }
+}
+@media (min-width: 910px) {
+  #emulator .guide {
+    display: block;
+    font: 500 16px/1.55 Manrope, system-ui, sans-serif;
+    width: clamp(320px, 34vw, 460px);
+    max-height: 100%;
+    overflow: auto;
+    padding: 28px 0;
+  }
+  .guide-mode {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    color: #5045db;
+    font-weight: 800;
+  }
+  .guide-mode i {
+    width: 8px;
+    height: 8px;
+    background: #5146e5;
+    border-radius: 50%;
+    box-shadow: 0 0 0 4px #5146e517;
+    margin-left: 4px;
+  }
+  .guide h1 {
+    font-size: clamp(38px, 4vw, 56px);
+    font-weight: 800;
+    line-height: 1.06;
+    letter-spacing: -.055em;
+    margin: 20px 0 16px;
+  }
+  .guide p, .guide small, .guide label { color: #555e78; }
+  .guide p { margin: 0; max-width: 390px; }
+  .guide ol {
+    display: grid;
+    gap: 22px;
+    margin: 32px 0;
+    padding: 0;
+    list-style: none;
+  }
+  .guide li { display: flex; gap: 14px; align-items: flex-start; }
+  .guide li span {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    height: 32px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    background: #e2e4f6;
+    color: #565d7e;
+    font-weight: 800;
+    font-size: 15px;
+  }
+  .guide li[aria-current] span { background: #5146e5; color: white; }
+  .guide li.is-done span { background: #d3f6db; color: #0e6438; }
+  .guide strong { font-weight: 800; font-size: 17px; }
+  .guide li[aria-current] strong { color: #473bc8; }
+  .guide small { display: block; font-size: 14px; margin-top: 2px; max-width: 320px; }
+  .guide label { display: flex; gap: 12px; align-items: center; font-size: 14px; }
+  .guide select {
+    appearance: auto;
+    border: 1px solid #d3d5eb;
+    background: white;
+    padding: 0 12px;
+    height: 44px;
+    color: #1b2041;
+    cursor: pointer;
+    font: inherit;
+    border-radius: 12px;
+  }
+}

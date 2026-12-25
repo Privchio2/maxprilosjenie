@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#f5f6fb">
+    <link rel="icon" type="image/svg+xml" href="/art/brand.svg">
+    <title>Пакет ПГАС · Эмулятор MAX</title>
+  </head>
+  <body>
+    <div id="emulator">
+      <aside class="guide" aria-label="Сценарий демонстрации">
+        <div class="guide-mode"><i></i>Эмулятор MAX</div>
+        <h1 id="tagline"></h1>
+        <p>Соберите пакет документов на повышенную государственную академическую стипендию в мини-приложении «<span id="brand"></span>».</p>
+        <ol aria-live="polite">
+          <li><span>1</span><div><strong>Запишитесь на событие</strong><small>Выберите мероприятие в афише.</small></div></li>
+          <li><span>2</span><div><strong>Подтвердите участие</strong><small>В роли организатора отметьте студента, укажите роль и прикрепите грамоту.</small></div></li>
+          <li><span>3</span><div><strong>Скачайте PDF</strong><small>Вернитесь в профиль студента и соберите пакет ПГАС.</small></div></li>
+        </ol>
+        <label>Ширина экрана
+          <select id="device">
+            <option value="320">320 px</option>
+            <option value="390">390 px</option>
+            <option value="414" selected>414 px</option>
+            <option value="480">480 px</option>
+          </select>
+        </label>
+      </aside>
+      <div id="device-frame">
+        <div id="root"></div>
+      </div>
+    </div>
+    <noscript>Для работы эмулятора включите JavaScript.</noscript>
+    <script type="module" src="/src/host.ts"></script>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

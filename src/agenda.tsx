@@ -1,0 +1,107 @@
+import { useState } from 'react'
+import { ArrowUpRight, BadgeCheck, CalendarDays, ChevronRight, Clock3, MapPin, Ticket } from 'lucide-react'
+import type { CampusEvent, Registration, State } from '../shared/types'
+
+const covers: Record<string, [string, string]> = {
+  premiere: ['festival', 'Творчество'],
+  run: ['run', 'Спорт'],
+  impulse: ['impulse', 'Наука'],
+  eco: ['eco', 'Общество'],
+  algo: ['algo', 'Учёба'],
+}
+export const date = (value: string) => new Date(value + 'T12:00:00')
+  .toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' })
+const direction = (event: CampusEvent) => covers[event.id]?.[1] || event.category
+
+export function Poster({ event }: { event: CampusEvent }) {
+  return <img alt="" className="poster" src={'/art/' + (covers[event.id]?.[0] || 'festival') + '.svg'}/>
+}
+
+function status(registration: Registration) {
+  return registration.achievement
+    ? <><BadgeCheck size={17}/>Подтверждено</>
+    : <><Clock3 size={16}/>Вы записаны</>
+}
+
+type AgendaProps = {
+  data: State
+  busy: boolean
+  register: (event: CampusEvent) => void
+  open: (event: CampusEvent) => void
+}
+
+export function Agenda({ data: { events, registrations }, busy, register, open }: AgendaProps) {
+  const [filter, setFilter] = useState('')
+  const visible = events.filter(event => !filter || event.category === filter)
+  const featured = visible.find(event => event.id === 'premiere')
+  const others = visible.filter(event => event !== featured)
+  const find = (event: CampusEvent) => registrations.find(entry => entry.eventId === event.id)
+  const signup = featured && find(featured)
+
+  return <div className="stack agenda">
+    <div className="row heading"><h1>Афиша</h1><span>Осень 2026</span></div>
+    <div role="group" aria-label="Направление" className="filters">
+      {[['', 'Все'], ...events.map(event => [event.category, direction(event)])].map(([category, label]) =>
+        <button key={category} aria-pressed={category === filter} onClick={e => {
+          setFilter(category)
+          e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+        }}>{label}</button>)}
+    </div>
+    {featured && <article className="feature">
+      <Poster event={featured}/>
+      <div className="date"><CalendarDays size={16}/>{date(featured.date)} · {featured.time}</div>
+      <h2><button onClick={() => open(featured)}>{featured.title}</button></h2>
+      <span className="location"><MapPin size={16}/>{featured.place}</span>
+      <div className="feature-buttons">
+        {signup
+          ? <button className="book" onClick={() => open(featured)}>{status(signup)}</button>
+          : <button className="book" disabled={busy} onClick={() => register(featured)}><Ticket size={19}/>Записаться</button>}
+        <button aria-label="Подробнее о фестивале" className="more-icon" onClick={() => open(featured)}><ArrowUpRight/></button>
+      </div>
+    </article>}
+    {others.length > 0 && <section>
+      <h2 className="next">{featured ? 'Ещё события' : 'События'}</h2>
+      <div className="list">
+        {others.map(event => {
+          const entry = find(event)
+          return <button key={event.id} className="event-row" onClick={() => open(event)}>
+            <Poster event={event}/>
+            <span className="event-info">
+              <small>{date(event.date)} · {event.time}</small>
+              <strong>{event.title}</strong>
+              {entry ? <span className="signup">{status(entry)}</span> : <small>{direction(event)} · {event.place}</small>}
+            </span>
+            <ChevronRight className="muted" size={19}/>
+          </button>
+        })}
+      </div>
+    </section>}
+  </div>
+}
+
+type DetailsProps = Pick<AgendaProps, 'busy' | 'register'> & {
+  event: CampusEvent
+  registration?: Registration
+  profile: () => void
+}
+
+export function EventDetails({ event, registration, register, profile, busy }: DetailsProps) {
+  return <>
+    <h2 id="sheet-title">{event.title}</h2>
+    <div className="row">
+      <Poster event={event}/>
+      <div className="event-info">
+        <strong>{date(event.date)} · {event.time}</strong>
+        <span>{event.place}</span>
+        <small>{event.organizer} · {event.level} уровень</small>
+      </div>
+    </div>
+    <p>{event.description}</p>
+    {registration
+      ? <>
+        <span className="signup">{status(registration)}</span>
+        <button className="primary" onClick={profile}>Открыть профиль</button>
+      </>
+      : <button className="primary" disabled={busy} onClick={() => register(event)}><Ticket/>Записаться</button>}
+  </>
+}

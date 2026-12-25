@@ -1,0 +1,259 @@
+* { box-sizing: border-box }
+body { margin: 0 }
+#root {
+  --ink: #1b2041;
+  --muted: #606782;
+  --indigo: #5146e5;
+  --soft: #ecebff;
+  --green: #15724e;
+  --line: #e4e6f0;
+  --pad: clamp(14px, 5cqw, 24px);
+  font: 500 15px/1.45 Manrope, system-ui, sans-serif;
+  background: #f5f6fb;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+  -webkit-tap-highlight-color: transparent;
+}
+#root :is(h1,h2,p) { margin: 0 }
+#root h1 { font-size: 30px; letter-spacing: -.05em; line-height: 1.18; font-weight: 800 }
+#root h2 { font-size: 19px; line-height: 1.25; letter-spacing: -.03em; font-weight: 800 }
+#root p { color: #555e78 }
+#root small { display: block; font-size: 13px; font-weight: 600; color: var(--muted) }
+#root strong { font-weight: 800; font-size: 16px; letter-spacing: -.02em; line-height: 1.3 }
+#root svg { flex: none }
+#root button, #root input, #root select { font: inherit; color: inherit; border: 0; margin: 0; min-height: 44px }
+#root button {
+  background: none;
+  padding: 0;
+  font-weight: 750;
+  cursor: pointer;
+  transition: filter .16s, background-color .16s;
+}
+#root button:active { filter: brightness(.9) }
+#root button:disabled { opacity: .53; cursor: default }
+#root :focus-visible { outline: 3px solid #0091c9; outline-offset: -2px }
+#root .muted { color: var(--muted) }
+#root .success, #root .signup { color: var(--green) }
+.row, .brand, .app-bar, .role-btn, .icon-btn, .date, .location, .feature-buttons,
+.book, .event-row, .primary, .secondary, .link, .status, .signup, .notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.stack, .content, .event-info, .app, .empty, .field {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.row { gap: 12px }
+.center { text-align: center }
+.app { height: 100%; gap: 0 }
+.app-bar {
+  padding: calc(12px + env(safe-area-inset-top)) var(--pad) 8px;
+  justify-content: space-between;
+  flex: none;
+}
+.brand { font-size: 21px; font-weight: 800; letter-spacing: -.055em }
+#root .role-btn {
+  font-size: 13px;
+  gap: 5px;
+  padding: 0 12px;
+  border-radius: 24px;
+  color: #414666;
+  background: #fff;
+  border: 1px solid var(--line);
+}
+.content {
+  display: block;
+  padding: 12px var(--pad) 28px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  flex: 1;
+  scrollbar-width: none;
+}
+.app nav {
+  flex: none;
+  border-top: 1px solid var(--line);
+  padding: 6px var(--pad) calc(6px + env(safe-area-inset-bottom));
+  background: #fff;
+  display: flex;
+  gap: 8px;
+}
+#root nav button {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  border-radius: 16px;
+  gap: 4px;
+  color: var(--muted);
+  font-size: 12px;
+  padding: 6px 0;
+}
+#root nav button[aria-current] { color: #473bc8; background: var(--soft); font-weight: 800 }
+.heading { justify-content: space-between }
+.heading span { font-size: 13px; font-weight: 700; color: var(--muted) }
+.filters {
+  margin-inline: calc(-1 * var(--pad));
+  padding: 0 var(--pad);
+  display: flex;
+  gap: 8px;
+  overflow: auto;
+  scrollbar-width: none;
+}
+#root .filters button {
+  flex: none;
+  background: #fff;
+  color: #4a506c;
+  border-radius: 24px;
+  border: 1px solid var(--line);
+  font-size: 14px;
+  padding: 0 16px;
+}
+#root .filters button[aria-pressed=true] { color: white; background: var(--ink); border-color: var(--ink) }
+.feature {
+  position: relative;
+  padding: 20px;
+  border-radius: 24px;
+  overflow: hidden;
+  color: white;
+  background: linear-gradient(119deg, #4237d2 10%, #6255f6 88%);
+  box-shadow: 0 9px 16px -10px #342ab85c;
+}
+.poster {
+  flex: none;
+  width: 68px;
+  height: 68px;
+  background: var(--indigo);
+  border-radius: 15px;
+}
+.feature .poster {
+  position: absolute;
+  right: -2%;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 52%;
+  height: auto;
+  border-radius: 0;
+  background: none;
+}
+.date, .location { font-weight: 650; font-size: 14px; position: relative; gap: 6px }
+#root .feature h2 {
+  margin: 16px 0 8px;
+  line-height: 1.08;
+  font-size: clamp(23px, 7cqw, 34px);
+}
+#root .feature h2 button {
+  display: block;
+  text-align: left;
+  letter-spacing: -.04em;
+  font-weight: 800;
+  width: 56%;
+  position: relative;
+}
+.feature-buttons { position: relative; margin-top: 24px; gap: 10px }
+#root .book { padding: 0 17px; color: #282477; background: #fff; border-radius: 14px }
+#root .more-icon { display: grid; place-items: center; width: 44px; border: 1px solid #ffffff80; border-radius: 14px; background: #4537d2b8 }
+#root .next { margin: 9px 0 12px }
+.list, .card, .empty, .roles { background: white; border-radius: 20px; border: 1px solid var(--line); padding: 0 14px }
+#root .event-row { width: 100%; text-align: left; padding: 14px 0; gap: 12px }
+#root .list > * + *, #root .roles > * + * { border-top: 1px solid var(--line) }
+.event-info { flex: 1; min-width: 0; gap: 3px }
+#root .event-info small:first-child { color: #4843c5; font-weight: 750 }
+.signup { font-size: 13px; gap: 4px; font-weight: 700 }
+#root :is(.primary, .secondary, .link) { padding: 11px 12px; border-radius: 14px; justify-content: center; min-height: 48px; font-weight: 800 }
+#root .primary { color: white; background: var(--indigo) }
+#root :is(.primary,.secondary,.link) svg { width: 20px; height: 20px }
+#root .secondary { color: #463bc8; background: var(--soft) }
+#root .secondary[aria-pressed=true], #root .status { color: var(--green); background: #daf6e7 }
+#root .status { align-self: flex-start; font-size: 13px; font-weight: 750; padding: 6px 10px; border-radius: 20px; gap: 6px }
+#root .status.pending { color: #8d510a; background: #fff0d6 }
+#root .link { color: #483dc9 }
+#root .danger { background: #b73535 }
+.card, .empty { padding: 16px; gap: 12px }
+.empty { align-items: center; text-align: center; padding: 24px 16px }
+.empty svg { color: var(--indigo); width: 36px; height: 36px }
+.field { gap: 6px; font-weight: 750 }
+#root select, #root input:not([type=checkbox]) {
+  border-radius: 12px;
+  border: 1px solid #d5d9ec;
+  background: #fff;
+  font-size: 16px;
+  width: 100%;
+  min-width: 0;
+  padding: 10px;
+}
+#root input[type=checkbox] { width: 22px; accent-color: var(--indigo); cursor: pointer }
+#root select, .participant label { cursor: pointer }
+.participant { font-weight: 750; padding: 10px 0 }
+.participant select { margin-top: 6px !important }
+.avatar, .icon-btn {
+  flex: none;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+}
+.avatar { display: grid; place-items: center; font-weight: 800; color: #4136ba; background: #e4e2ff }
+.identity { padding: 6px 0 }
+.identity .avatar { width: 60px; height: 60px; font-size: 20px }
+.identity small { margin-top: 4px }
+.package { color: white; background: var(--indigo); border-radius: 18px; padding: 18px }
+.package svg { color: #d2ff90; width: 32px; height: 32px }
+#root .package small { color: #f1f0ff; margin-top: 4px }
+.achievement .poster { width: 56px; height: 56px }
+.backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  background: #0e113c69;
+  display: flex;
+  align-items: flex-end;
+}
+.sheet {
+  position: relative;
+  outline: none;
+  width: 100%;
+  max-height: 94%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: white;
+  padding: 24px var(--pad) calc(20px + env(safe-area-inset-bottom));
+  border-radius: 24px 24px 0 0;
+}
+.sheet > * { flex: none }
+#root .sheet:focus { outline: 0 }
+#root #sheet-title { font-size: 22px; padding-right: 36px }
+#root .close-sheet { position: absolute; top: 12px; right: 10px; color: var(--muted) }
+#root .roles button { display: flex; padding: 12px 0; align-items: center; gap: 12px; width: 100%; text-align: left }
+.roles button > svg { margin-left: auto; color: var(--green) }
+.success-icon { color: var(--green); width: 44px; height: 44px }
+.notice {
+  position: fixed;
+  z-index: 2;
+  inset: 12px 12px auto;
+  color: white;
+  background: #a6323f;
+  border-radius: 16px;
+  padding: 8px 4px 8px 16px;
+  font-size: 14px;
+}
+.notice span { flex: 1 }
+.notice svg { width: 20px }
+.splash { align-items: center; text-align: center; justify-content: center; height: 100% }
+@container (max-width: 365px) {
+  #root .role-btn { font-size: 12px; padding: 0 8px }
+  .brand { font-size: 18px; gap: 5px }
+  .brand img { width: 30px; height: 30px }
+  .feature { padding: 16px }
+  .date, .location { font-size: 13px }
+  #root .book { padding: 0 12px; font-size: 14px }
+  .poster { width: 56px; height: 56px }
+  #root .event-row { gap: 8px }
+  .list { padding: 0 10px }
+  #root .secondary { font-size: 14px }
+}
+@media (hover: hover) {
+  #root button:hover { filter: brightness(.95) }
+  #root :is(.event-row,.roles button):hover { color: #463bc8 }
+}
