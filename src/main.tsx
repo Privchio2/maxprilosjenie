@@ -11,7 +11,7 @@ import '@fontsource/manrope/latin-800.css'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createRoot } from 'react-dom/client'
 import {
-  BadgeCheck, CalendarDays, Check, ChevronDown, CircleAlert, Files, RefreshCw,
+  BadgeCheck, Building2, CalendarDays, MessageCircle, Check, ChevronDown, CircleAlert, Files, RefreshCw,
   RotateCcw, UserRound, UsersRound, X,
 } from 'lucide-react'
 import { brand, tagline, type Action, type CampusEvent, type State } from '../shared/types'
@@ -19,13 +19,15 @@ import { act, downloadPackage, getState, viewEvidence } from './api'
 import { Agenda, EventDetails } from './agenda'
 import { Organizer } from './organizer'
 import { DraftForm, PortfolioPage } from './portfolio'
+import { Inbox, Requests } from './requests'
 import './app.css'
 
-type Tab = 'Афиша' | 'Профиль' | 'ПГАС'
+type Tab = 'Афиша' | 'Профиль' | 'ПГАС' | 'Справки'
 const tabs = [
   ['Афиша', CalendarDays],
   ['Профиль', UserRound],
   ['ПГАС', Files],
+  ['Справки', MessageCircle],
 ] as const
 
 type Overlay =
@@ -107,6 +109,7 @@ function App() {
 
   const { actor, students, events, registrations } = data
   const organizer = actor === 'organizer'
+  const office = actor === 'office'
   const student = students.find(item => item.id === actor)
   const returnId = previous.current || students[0].id
   const activeEvent = events.find(item => item.id === eventId) || events[0]
@@ -121,9 +124,9 @@ function App() {
   function switchTo(next: string, from?: CampusEvent) {
     if (actor === next) return close()
     change({ type: 'switch', actor: next }, () => {
-      if (!organizer) previous.current = actor
+      if (student) previous.current = actor
       select(from?.id || '')
-      go(next === 'organizer' ? 'Афиша' : 'Профиль')
+      go(next === 'organizer' ? 'Афиша' : office || next === 'office' ? 'Справки' : 'Профиль')
     })
   }
   function register(event: CampusEvent) {
@@ -137,11 +140,12 @@ function App() {
       <header className="app-bar">
         <div className="brand"><img alt="" src="/art/brand.svg" width="34" height="34"/>{brand}</div>
         <button className="role-btn" onClick={() => show({ kind: 'roles' })} aria-haspopup="dialog">
-          Демо · {organizer ? 'Организатор' : 'Студент'} <ChevronDown size={16}/>
+          Демо · {organizer ? 'Организатор' : office ? 'Сотрудник' : 'Студент'} <ChevronDown size={16}/>
         </button>
       </header>
       <main className="content" ref={content}>
-        {organizer
+        {office ? <Inbox data={data} busy={busy} change={change} switchTo={switchTo}/>
+          : organizer
           ? <Organizer key={activeEvent.id} event={activeEvent} data={data} busy={busy}
               select={id => { select(id); content.current?.scrollTo(0, 0) }}
               confirm={participants => change({
@@ -153,6 +157,8 @@ function App() {
                 show({ kind: 'confirmed', event: activeEvent })
               })}
               returnToStudent={() => switchTo(returnId)}/>
+          : tab === 'Справки'
+            ? <Requests key={actor} data={data} busy={busy} student={student!} change={change} switchTo={switchTo}/>
           : tab === 'Афиша'
             ? <Agenda data={data} register={register} busy={busy}
                 open={event => show({ kind: 'details', event })}/>
@@ -166,7 +172,7 @@ function App() {
                   setExported(true)
                 })}/>}
       </main>
-      {!organizer && <nav aria-label="Разделы">
+      {student && <nav aria-label="Разделы">
         {tabs.map(([name, Icon]) =>
           <button key={name} onClick={() => go(name)} aria-current={tab === name ? 'page' : undefined}>
             <Icon size={22} />{name}
@@ -189,12 +195,17 @@ function App() {
             <span>Организатор<small>Подтверждение участия</small></span>
             {organizer && <Check aria-label="Выбрано"/>}
           </button>
+          <button onClick={() => switchTo('office')} disabled={busy}>
+            <span className="avatar"><Building2/></span>
+            <span>Сотрудник<small>Входящие заявления</small></span>
+            {office && <Check aria-label="Выбрано"/>}
+          </button>
         </div>
         <button className="link" onClick={() => show({ kind: 'reset' })}><RotateCcw/>Сбросить демо</button>
       </>}
       {overlay.kind === 'reset' && <>
         <h2 id="sheet-title">Сбросить демо?</h2>
-        <p>Все записи, подтверждения и черновики в этом демо вернутся к исходному состоянию.</p>
+        <p>Все записи, подтверждения, заявления и черновики в этом демо вернутся к исходному состоянию.</p>
         <button className="primary danger" disabled={busy} onClick={() => change({ type: 'reset' }, () => {
           previous.current = ''
           select('')

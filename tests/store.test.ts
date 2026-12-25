@@ -105,3 +105,33 @@ test('пакет содержит только подтверждённые со
   assert.deepEqual(achievements.map(entry => entry.event.id), ['premiere', 'run'])
   assert.deepEqual(db.portfolio('demo', 'mira', achievements[1].id).achievements, [achievements[1]])
 })
+
+test('Заявление видят только заявитель и сотрудник своего демо, приём подтверждается один раз', () => {
+  const submit = { type: 'submit', kind: 'enrollment', copies: 2 }
+  for (const copies of [0, 4, 1.5, '2']) fails(400, () => db.act('demo', 'mira', { ...submit, copies }))
+  fails(400, () => db.act('demo', 'mira', { ...submit, kind: 'unknown' }))
+  const [entry] = db.act('demo', 'mira', { ...submit, studentId: 'luka' }).applications
+  assert.equal(entry.studentId, 'mira')
+  assert.equal(entry.copies, 2)
+  assert.equal(entry.receivedAt, null)
+  const receive = { type: 'receive', id: entry.id }
+  fails(409, () => db.act('demo', 'mira', submit))
+  fails(403, () => db.act('demo', 'mira', receive))
+  assert.deepEqual(db.act('demo', 'mira', switchTo('luka')).applications, [])
+  assert.deepEqual(db.act('demo', 'luka', switchTo('organizer')).applications, [])
+  fails(403, () => db.act('demo', 'organizer', receive))
+  db.act('other', 'mira', switchTo('office'))
+  fails(409, () => db.act('other', 'office', receive))
+  const inbox = db.act('demo', 'organizer', switchTo('office'))
+  assert.deepEqual(inbox.applications, [entry])
+  assert.deepEqual(inbox.registrations, [])
+  for (const action of [submit, register, confirm, { type: 'draft', draft }]) {
+    fails(403, () => db.act('demo', 'office', action))
+  }
+  fails(403, () => db.portfolio('demo', 'office'))
+  const [received] = db.act('demo', 'office', receive).applications
+  assert.ok(received.receivedAt)
+  fails(409, () => db.act('demo', 'office', receive))
+  assert.deepEqual(db.act('demo', 'office', switchTo('mira')).applications, [received])
+  assert.deepEqual(db.act('demo', 'mira', { type: 'reset' }).applications, [])
+})

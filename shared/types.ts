@@ -50,12 +50,22 @@ export interface Draft {
   category: string
 }
 
+export interface Application {
+  id: number
+  studentId: string
+  kind: 'enrollment'
+  copies: number
+  sentAt: string
+  receivedAt: string | null
+}
+
 export interface State {
-  actor: string // 'organizer' или id студента
+  actor: string // 'organizer', 'office' или id студента
   students: Student[]
   events: CampusEvent[]
   registrations: Registration[] // только свои у студента, все у организатора
   drafts: Draft[] // только свои
+  applications: Application[] // у студента свои, у сотрудника входящие
 }
 
 export type Action =
@@ -63,6 +73,8 @@ export type Action =
   | { type: 'register'; eventId: string }
   | { type: 'confirm'; eventId: string; participants: Participation[]; evidence: 'sample' }
   | { type: 'draft'; draft: Draft }
+  | { type: 'submit'; kind: Application['kind']; copies: number }
+  | { type: 'receive'; id: number }
   | { type: 'reset' }
 
 export interface Portfolio {

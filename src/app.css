@@ -257,3 +257,56 @@ body { margin: 0 }
   #root button:hover { filter: brightness(.95) }
   #root :is(.event-row,.roles button):hover { color: #463bc8 }
 }
+
+/* Помощник и локальное приёмное окно */
+.bot-avatar {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  background: var(--indigo);
+  color: white;
+  border-radius: 16px;
+}
+.bubble {
+  border-radius: 4px 20px 20px;
+  padding: 14px 16px;
+  background: white;
+  border: 1px solid var(--line);
+  line-height: 1.5;
+  gap: 10px;
+}
+.bubble.mine {
+  border-radius: 20px 4px 20px 20px;
+  background: var(--indigo);
+  color: white;
+  max-width: 90%;
+  align-self: flex-end;
+}
+#root .suggest {
+  align-self: flex-end;
+  padding: 10px 14px;
+  border-radius: 16px;
+  color: #4136ba;
+  background: var(--soft);
+  text-align: left;
+  border: 1px solid #d9d6ff;
+}
+.source { border-top: 1px solid var(--line); padding-top: 10px }
+.source a {
+  font-size: 13px;
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  min-height: 44px;
+  color: #4136ba;
+  font-weight: 750;
+  margin-right: 10px;
+}
+#root .ask button { border-radius: 50%; width: 48px; flex: none }
+.receipt, .statement { gap: 6px }
+.statement p { padding-block: 10px; border-block: 1px solid var(--line); margin-block: 6px !important }
+.card .statement { border: none; padding: 0 }
+@container (max-width: 365px) {
+  .app nav { gap: 2px; padding-inline: 6px }
+}

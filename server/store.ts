@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
-import type { CampusEvent, Draft, Portfolio, Registration, State } from '../shared/types.ts'
+import type { Application, CampusEvent, Draft, Portfolio, Registration, State } from '../shared/types.ts'
 import { events, students } from './seed.ts'
 
 export class DomainError extends Error {
@@ -67,6 +67,17 @@ export class Store {
           (role IS NOT NULL AND evidence IS 'sample' AND confirmed_at IS NOT NULL)
         )
       ) STRICT;
+      CREATE TABLE IF NOT EXISTS applications (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        demo TEXT NOT NULL REFERENCES demos(id) ON DELETE CASCADE,
+        student TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK (kind = 'enrollment'),
+        copies INTEGER NOT NULL CHECK (copies BETWEEN 1 AND 3),
+        sent_at TEXT NOT NULL,
+        received_at TEXT
+      ) STRICT;
+      CREATE UNIQUE INDEX IF NOT EXISTS one_pending_request
+        ON applications(demo, student, kind) WHERE received_at IS NULL;
       CREATE TABLE IF NOT EXISTS drafts (
         demo TEXT NOT NULL REFERENCES demos(id) ON DELETE CASCADE,
         student TEXT NOT NULL,
@@ -131,7 +142,15 @@ export class Store {
     `).all(demo, actor).map(row => ({
       title: String(row.title), date: String(row.date), category: String(row.category),
     }))
-    return { actor, students, events, registrations, drafts }
+    const applications: Application[] = this.db.prepare(`
+      SELECT id, student, kind, copies, sent_at, received_at FROM applications
+      WHERE demo = ? AND (student = ? OR ? = 'office') ORDER BY id DESC
+    `).all(demo, actor, actor).map(row => ({
+      id: Number(row.id), studentId: String(row.student), kind: row.kind as Application['kind'],
+      copies: Number(row.copies), sentAt: String(row.sent_at),
+      receivedAt: row.received_at === null ? null : String(row.received_at),
+    }))
+    return { actor, students, events, registrations, drafts, applications }
   }
 
   state(demo: string): State {
@@ -142,10 +161,11 @@ export class Store {
     return this.transaction(() => {
       checkActor(this.init(demo), actor)
       if (!isRecord(action)) throw new DomainError(400, 'Некорректное действие.')
+      const isStudent = students.some(s => s.id === actor)
       switch (action.type) {
         case 'switch': {
           const next = action.actor
-          if (typeof next !== 'string' || (next !== 'organizer' && !students.some(s => s.id === next))) {
+          if (typeof next !== 'string' || (next !== 'organizer' && next !== 'office' && !students.some(s => s.id === next))) {
             throw new DomainError(400, 'Выберите демо-профиль.')
           }
           this.db.prepare('UPDATE demos SET actor = ? WHERE id = ?').run(next, demo)
@@ -155,7 +175,7 @@ export class Store {
           this.db.prepare('DELETE FROM demos WHERE id = ?').run(demo)
           return this.snapshot(demo, this.init(demo))
         case 'register': {
-          if (actor === 'organizer') throw new DomainError(403, 'Записаться может только студент.')
+          if (!isStudent) throw new DomainError(403, 'Записаться может только студент.')
           const event = findEvent(action.eventId)
           const result = this.db.prepare(`
             INSERT INTO registrations (demo, event, student) VALUES (?, ?, ?) ON CONFLICT DO NOTHING
@@ -164,13 +184,38 @@ export class Store {
           break
         }
         case 'draft': {
-          if (actor === 'organizer') throw new DomainError(403, 'Черновики доступны только студентам.')
+          if (!isStudent) throw new DomainError(403, 'Черновики доступны только студентам.')
           const { title, date, category } = parseDraft(action.draft)
           const result = this.db.prepare(`
             INSERT INTO drafts (demo, student, title, normalized, date, category)
             VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING
           `).run(demo, actor, title, title.toLowerCase(), date, category)
           if (!result.changes) throw new DomainError(409, 'Такой черновик уже есть в профиле.')
+          break
+        }
+        case 'submit': {
+          if (!isStudent) throw new DomainError(403, 'Заявление доступно только студенту.')
+          const { kind, copies } = action
+          if (kind !== 'enrollment' || typeof copies !== 'number' || ![1, 2, 3].includes(copies)) {
+            throw new DomainError(400, 'Выберите справку и количество экземпляров от 1 до 3.')
+          }
+          const result = this.db.prepare(`
+            INSERT INTO applications (demo, student, kind, copies, sent_at) VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT DO NOTHING
+          `).run(demo, actor, kind, copies, new Date().toISOString())
+          if (!result.changes) throw new DomainError(409, 'Заявление уже ожидает приёма.')
+          break
+        }
+        case 'receive': {
+          if (actor !== 'office') throw new DomainError(403, 'Приём подтверждает сотрудник.')
+          const id = action.id
+          if (typeof id !== 'number' || !Number.isSafeInteger(id)) {
+            throw new DomainError(400, 'Не указан номер заявления.')
+          }
+          const result = this.db.prepare(`
+            UPDATE applications SET received_at = ? WHERE demo = ? AND id = ? AND received_at IS NULL
+          `).run(new Date().toISOString(), demo, id)
+          if (!result.changes) throw new DomainError(409, 'Заявление не найдено или уже принято.')
           break
         }
         case 'confirm':
