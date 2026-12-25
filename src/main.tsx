@@ -215,7 +215,7 @@ function App() {
       {overlay.kind === 'confirmed' && <>
         <BadgeCheck className="success-icon"/>
         <h2 id="sheet-title">Участие подтверждено</h2>
-        <p>Грамота добавлена в профили отмеченных участников.</p>
+        <p>Документ добавлен в профили отмеченных участников.</p>
         <button className="primary" disabled={busy} onClick={() => switchTo(returnId)}>Вернуться в профиль</button>
         <small className="center">{currentStudent.name} · {currentStudent.group}</small>
         <button className="link" onClick={close}>Остаться организатором</button>

@@ -33,8 +33,8 @@ function startPage(doc: PDFKit.PDFDocument, label: string) {
 
 function footer(doc: PDFKit.PDFDocument, page: number, total: number) {
   doc.moveTo(left, 542).lineTo(left + width, 542).lineWidth(1).stroke(line)
-  font(doc, 10, true, accent).text('ДЕМО', left, 552)
-  font(doc, 10, false, muted).text('Все данные вымышлены. Документ не имеет официальной силы.', left + 47, 552)
+  font(doc, 10, true, accent).text('Демо — не для подачи', left, 552)
+  font(doc, 10, false, muted).text('Все данные вымышлены. Документ не имеет официальной силы.', left + 153, 552)
   font(doc, 10, true).text(`Стр. ${page} из ${total}`, left, 552, { width, align: 'right' })
 }
 
@@ -43,52 +43,70 @@ function date(value: string) {
 }
 
 const columns = [
-  ['№', 34], ['Пункт\nположения', 89], ['Достижение', 175], ['Уровень\nдостижения', 101],
-  ['Уровень\nмероприятия', 117], ['Функция\nстудента', 103], ['Вид\nдеятельности', 151],
+  ['№', 27], ['Пункт\nПоложения', 75], ['Достижение', 246],
+  ['Уровень\nдостижения\n(если применимо)', 99],
+  ['Уровень\nмероприятия\n(если применимо)', 105],
+  ['Функция студента\n(если применимо)', 87],
+  ['Вид деятельности', 131],
 ] as const
 
-function listPage(doc: PDFKit.PDFDocument, student: Student) {
-  startPage(doc, 'ПГАС  /  ОСЕННИЙ СЕМЕСТР 2026')
-  font(doc, 24, true).text('Перечень достижений для ПГАС', left, 65)
-  font(doc, 13, true).text(student.name, left, 110)
-  font(doc, 11, false, muted).text(`Группа ${student.group}   ·   ${student.department}`, left, 132)
-
-  doc.roundedRect(left, 164, width, 44, 6).fill(ink)
+function row(doc: PDFKit.PDFDocument, y: number, cells: string[], header = false) {
+  const size = header ? 8.2 : 9
+  font(doc, size, header, '#151515')
+  const heights = columns.map(([, w], i) => doc.heightOfString(cells[i], { width: w - 8 }))
+  const height = Math.ceil(Math.max(...heights)) + 12
+  if (y + height > 502) return 0
   let x = left
-  for (const [label, w] of columns) {
-    font(doc, 10, true, '#FFFFFF').text(label, x + 7, 173, { width: w - 14 })
+  columns.forEach(([, w], i) => {
+    doc.rect(x, y, w, height).lineWidth(0.55).stroke('#333333')
+    doc.text(cells[i], x + 4, y + (height - heights[i]) / 2, {
+      width: w - 8, align: i === 2 && !header ? 'left' : 'center',
+    })
     x += w
-  }
-  font(doc, 10, false, muted).text(
-    'Нажмите на строку, чтобы открыть приложение с тем же номером. Пункт положения уточняет вуз.',
-    left, 507, { width },
+  })
+  return height
+}
+
+function listPage(doc: PDFKit.PDFDocument, student: Student, category: string) {
+  doc.addPage()
+  const center = { width, align: 'center' } as const
+  const kind = category.toLowerCase().replace(/ая$/, 'ой')
+  font(doc, 14, true, '#151515').text('Перечень достижений по ' + kind + ' деятельности', left, 31, center)
+  font(doc, 12, true, '#151515').text('Приложение к заявлению ' + student.code, left, 53, center)
+  font(doc, 10, false, '#333333').text(
+    [student.name, student.group, student.department].join('   ·   '), left, 77, center,
   )
-  return 208
+  font(doc, 9, false, '#333333').text(
+    'Номер строки совпадает с номером приложения. Нажмите на строку для перехода. Пункт Положения уточняет вуз.',
+    left, 515, { width },
+  )
+  return 106 + row(doc, 106, columns.map(([title]) => title), true)
 }
 
 function list(doc: PDFKit.PDFDocument, student: Student, items: Achievement[]) {
-  let y = listPage(doc, student)
+  let y = 0
   items.forEach(({ event, role }, index) => {
+    if (items[index - 1]?.event.category !== event.category) y = listPage(doc, student, event.category)
     const cells = [
-      String(index + 1), 'Уточнить', [event.title, event.team, date(event.date)].filter(Boolean).join('\n'),
-      event.award, event.level, role, event.category,
+      String(index + 1), 'Пример', [event.title, event.team, date(event.date)].filter(Boolean).join(', '),
+      event.proof ? '—' : event.award, event.level || '—', role || '—', event.category.toLowerCase(),
     ]
-    const heights = columns.map(([, w], i) =>
-      font(doc, 10, i === 0).heightOfString(cells[i], { width: w - 14 }),
-    )
-    const height = Math.ceil(Math.max(...heights)) + 18
-    if (y + height > 492) y = listPage(doc, student)
+    let height = row(doc, y, cells)
+    if (!height) {
+      y = listPage(doc, student, event.category)
+      height = row(doc, y, cells)
+      if (!height) throw new Error('Строка перечня не помещается на странице.')
+    }
     doc.addNamedDestination(`row-${index + 1}`, 'Fit')
     doc.goTo(left, y, width, height, `award-${index + 1}`)
-    if (index % 2 === 0) doc.rect(left, y, width, height).fill(pale)
-    let x = left
-    columns.forEach(([, w], i) => {
-      font(doc, 10, i === 0, i === 0 ? accent : ink).text(cells[i], x + 7, y + 9, { width: w - 14 })
-      x += w
-    })
     y += height
-    doc.moveTo(left, y).lineTo(left + width, y).lineWidth(0.5).stroke(line)
   })
+}
+
+function timeLabel(iso: string) {
+  return new Date(iso).toLocaleString('ru-RU', {
+    dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Moscow',
+  }) + ' МСК'
 }
 
 function certificate(doc: PDFKit.PDFDocument, student: Student, item: Achievement, number?: number) {
@@ -98,6 +116,22 @@ function certificate(doc: PDFKit.PDFDocument, student: Student, item: Achievemen
   if (number) {
     doc.addNamedDestination(`award-${number}`, 'Fit')
     font(doc, 11, true, accent).text('← К перечню', left + 150, 31, { goTo: `row-${number}` })
+  }
+
+  if (event.proof) {
+    font(doc, 18, true, ink).text(event.award, left, 105, { width, align: 'center' })
+    font(doc, 12, false, ink).text(
+      [student.code, student.name, student.group, student.department].join(' · '), left, 158, { width },
+    )
+    font(doc, 13).text(
+      'Организатор подтверждает участие в мероприятии. ' + event.title + ' (' + date(event.date) + ').',
+      left, 212, { width, lineGap: 4 },
+    )
+    font(doc, 12).text([event.team, 'Роль — ' + role, 'Уровень — ' + event.level].filter(Boolean).join('\n'),
+      left, 277, { width, lineGap: 6 })
+    font(doc, 12, true).text(confirmedBy, left, 388)
+    font(doc, 10, false, muted).text('Участие подтверждено · ' + timeLabel(confirmedAt), left, 414)
+    return
   }
 
   // Vector ornament confined to the corners, leaving the text area clear.
@@ -114,17 +148,14 @@ function certificate(doc: PDFKit.PDFDocument, student: Student, item: Achievemen
   const center = (value: string, y: number, size: number, heavy = false, color = ink) =>
     font(doc, size, heavy, color).text(value, left + 140, y, { width: width - 280, align: 'center' })
 
-  center(event.award, 126, 32, true, accent)
-  center([event.title, event.team].filter(Boolean).join('  ·  '), 193, 18, true)
-  center(`${date(event.date)}   ·   ${event.level} уровень`, 228, 12, false, muted)
+  center(event.award, 115, 28, true, accent)
+  center([event.title, event.team].filter(Boolean).join('  ·  '), 178, 16, true)
+  center(`${date(event.date)}   ·   ${event.level} уровень`, 236, 12, false, muted)
   doc.moveTo(361, 269).lineTo(481, 269).lineWidth(1).stroke('#B6B7E2')
   center(student.name, 293, 24, true)
   center(`${role}   ·   Группа ${student.group}`, 338, 14)
   center('Участие подтверждено', 401, 12, true, '#15724E')
-  const timestamp = new Date(confirmedAt).toLocaleString('ru-RU', {
-    dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Moscow',
-  })
-  center(`${confirmedBy}   ·   ${timestamp} МСК`, 425, 11, false, muted)
+  center(confirmedBy + '   ·   ' + timeLabel(confirmedAt), 425, 11, false, muted)
 }
 
 function render(title: string, draw: (doc: PDFKit.PDFDocument) => void): Promise<Buffer> {

@@ -2,9 +2,9 @@ import type { CampusEvent, Student } from '../shared/types.ts'
 
 // Вымышленные участники и события одного демонстрационного семестра.
 export const students: Student[] = [
-  { id: 'mira', name: 'Мира Лесная', group: 'ДЕМ-21', department: 'Институт цифровых технологий' },
-  { id: 'luka', name: 'Лука Полярный', group: 'ДЕМ-22', department: 'Институт цифровых технологий' },
-  { id: 'alisa', name: 'Алиса Облачная', group: 'АРТ-31', department: 'Факультет дизайна' },
+  { code: 'STUD-001', id: 'mira', name: 'Мира Лесная', group: 'ДЕМ-21', department: 'Институт цифровых технологий' },
+  { code: 'STUD-002', id: 'luka', name: 'Лука Полярный', group: 'ДЕМ-22', department: 'Институт цифровых технологий' },
+  { code: 'STUD-003', id: 'alisa', name: 'Алиса Облачная', group: 'АРТ-31', department: 'Факультет дизайна' },
 ]
 
 export const events: CampusEvent[] = [
@@ -47,7 +47,8 @@ export const events: CampusEvent[] = [
     category: 'Научно-исследовательская',
     level: 'Межвузовский',
     team: '',
-    award: 'Грамота за участие',
+    award: 'Подтверждение организатора',
+    proof: 'confirmation',
     roles: ['Докладчик', 'Модератор', 'Соавтор'],
   },
   {
@@ -61,7 +62,8 @@ export const events: CampusEvent[] = [
     category: 'Общественная',
     level: 'Городской',
     team: 'Отряд «Волна»',
-    award: 'Благодарность',
+    award: 'Справка об участии',
+    proof: 'reference',
     roles: ['Волонтёр', 'Координатор'],
   },
   {

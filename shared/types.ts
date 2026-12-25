@@ -2,6 +2,7 @@ export const brand = 'Заслуга'
 export const tagline = 'Достижения, которые не потеряются'
 
 export interface Student {
+  code: string
   id: string
   name: string
   group: string
@@ -19,7 +20,8 @@ export interface CampusEvent {
   category: string // вид деятельности
   level: string // уровень мероприятия
   team: string // номер или команда, пусто для индивидуальных
-  award: string // уровень достижения на образце
+  award: string // название документа
+  proof?: 'reference' | 'confirmation' // по умолчанию грамота или диплом
   roles: string[]
 }
 

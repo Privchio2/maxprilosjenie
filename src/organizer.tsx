@@ -57,7 +57,7 @@ export function Organizer({ event, data, busy, select, confirm, returnToStudent 
           <h2>{event.award}</h2>
           <p>Документ появится у каждого отмеченного участника. Выбрано: {participants.length}.</p>
           <button className="secondary" disabled={busy} aria-pressed={attached} onClick={() => attach(!attached)}>
-            {attached ? <><Check/>Грамота прикреплена</> : <><Paperclip/>Прикрепить демо-грамоту</>}
+            {attached ? <><Check/>Документ прикреплён</> : <><Paperclip/>{event.proof ? 'Прикрепить демо-документ' : 'Прикрепить демо-грамоту'}</>}
           </button>
         </div>
         <button className="primary" disabled={busy || !attached || !participants.length}

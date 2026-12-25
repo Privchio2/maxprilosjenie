@@ -46,7 +46,7 @@ export function PortfolioPage({ data, student, pack, busy, go, addDraft, confirm
             <div className="row"><Award size={20}/>{event.award}</div>
             {!pack && <>
               <small>{confirmedBy} · {new Date(confirmedAt).toLocaleString('ru-RU', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Moscow' })} МСК</small>
-              <button className="secondary" disabled={busy} onClick={() => evidence(id)}><FileText/>Открыть грамоту</button>
+              <button className="secondary" disabled={busy} onClick={() => evidence(id)}><FileText/>{event.proof ? 'Открыть документ' : 'Открыть грамоту'}</button>
             </>}
           </article>)}
         {pack
@@ -59,7 +59,7 @@ export function PortfolioPage({ data, student, pack, busy, go, addDraft, confirm
       </>
       : (pack || !pending.length) && <div className="empty">
         <Award/><h2>Пока нет достижений</h2>
-        <p>В пакет войдут только подтверждённые записи с грамотами. Начните с афиши.</p>
+        <p>В пакет войдут только подтверждённые записи с документами. Начните с афиши.</p>
         <button className="primary" onClick={() => go('Афиша')}>Перейти на афишу</button>
       </div>}
     {!pack && <>

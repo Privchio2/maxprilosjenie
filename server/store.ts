@@ -185,7 +185,7 @@ export class Store {
   }
 
   private confirm(demo: string, event: CampusEvent, participants: unknown, evidence: unknown) {
-    if (evidence !== 'sample') throw new DomainError(400, 'Прикрепите демо-грамоту.')
+    if (evidence !== 'sample') throw new DomainError(400, 'Прикрепите демо-документ.')
     if (!Array.isArray(participants) || !participants.length || participants.length > students.length) {
       throw new DomainError(400, 'Выберите участников из списка.')
     }
@@ -213,7 +213,7 @@ export class Store {
     const achievements = state.registrations.flatMap(({ achievement }) =>
       achievement && (achievementId === undefined || achievement.id === achievementId) ? [achievement] : [])
     if (!achievements.length) {
-      if (achievementId !== undefined) throw new DomainError(404, 'Грамота не найдена.')
+      if (achievementId !== undefined) throw new DomainError(404, 'Документ не найден.')
       throw new DomainError(409, 'Пока нет подтверждённых достижений.')
     }
     return { student, achievements }
