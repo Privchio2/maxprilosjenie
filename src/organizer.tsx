@@ -68,7 +68,7 @@ export function Organizer({ event, data, busy, select, confirm, returnToStudent,
           const row = registered.find(entry => entry.studentId === person.id)
           if (!row) return null
           const teamRole = row.captain === undefined ? '' : row.captain ? 'Капитан' : 'Участник'
-          const details = <span>{person.name}<small>{person.group}
+          const details = <span>{person.name}<small>{person.group}{row.requested && ' · Запрошена справка'}
             {row.teamName && ' · ' + row.teamName + ' · ' + teamRole}</small></span>
           return <div key={person.id} className="participant">
             {open ? details : row.achievement

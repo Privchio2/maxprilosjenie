@@ -28,7 +28,10 @@ type AgendaProps = {
 
 export function Agenda({ data: { events, registrations }, busy, register, open }: AgendaProps) {
   const [filter, setFilter] = useState('')
-  const visible = events.filter(event => !filter || event.category === filter)
+  const [organizer, setOrganizer] = useState('')
+  const [day, setDay] = useState('')
+  const visible = events.filter(event => (!filter || event.category === filter)
+    && (!organizer || event.organizer === organizer) && (!day || event.date === day))
   const featured = visible.find(event => event.id === 'premiere')
   const others = visible.filter(event => event !== featured)
     .sort((a, b) => Number(!!b.custom) - Number(!!a.custom))
@@ -44,6 +47,22 @@ export function Agenda({ data: { events, registrations }, busy, register, open }
           e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' })
         }}>{label}</button>)}
     </div>
+    <details>
+      <summary>Организатор и дата{(organizer || day) && ' · ' + visible.length}</summary>
+      <div className="stack">
+        <label className="field">Организатор события
+          <select value={organizer} onChange={e => setOrganizer(e.target.value)}>
+            <option value="">Все организаторы</option>
+            {[...new Set(events.map(e => e.organizer))].map(name => <option key={name}>{name}</option>)}
+          </select>
+        </label>
+        <label className="field">Дата события
+          <input type="date" value={day} min="2026-09-01" max="2026-12-31" onChange={e => setDay(e.target.value)}/>
+        </label>
+        <button className="link" onClick={() => { setDay(''); setOrganizer(''); setFilter('') }}>Сбросить фильтры</button>
+      </div>
+    </details>
+    {!visible.length && <p>По этим условиям событий нет. Измените фильтры.</p>}
     {featured && <article className="feature">
       <Poster event={featured}/>
       <div className="date"><CalendarDays size={16}/>{date(featured.date)} · {featured.time}</div>

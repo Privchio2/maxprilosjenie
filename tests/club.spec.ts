@@ -67,7 +67,7 @@ test('Студклуб на телефоне → отбор и гала → фо
   const response = await page.request.get('/api/package', { headers: { 'X-Demo-Actor': 'mira' } })
   expect(response.status()).toBe(200)
   const pdf = await response.body()
-  expect(pdf.toString('latin1').match(/\/Type \/Page\b/g)).toHaveLength(4)
+  expect(pdf.toString('latin1').match(/\/Type \/Page\b/g)).toHaveLength(5)
   expect(pdf.toString('latin1')).toContain('/DCTDecode')
   await writeFile(info.outputPath('club.pdf'), pdf)
   expect(errors).toEqual([])

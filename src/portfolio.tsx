@@ -1,3 +1,6 @@
+import { useState } from 'react'
+import { inPeriod, ordered, parts, periods } from '../shared/pgas'
+import { ExternalPanel } from './external'
 import { Award, BadgeCheck, Clock3, Download, FileCheck2, FileText, FolderOpen, Plus } from 'lucide-react'
 import { confirmedItems, type CampusEvent, type Change, type Draft, type State, type Student } from '../shared/types'
 import { categories } from '../shared/events'
@@ -17,14 +20,27 @@ type Props = {
   confirm: (event: CampusEvent) => void
   evidence: (id: string) => void
   exported: boolean
-  download: () => Promise<void>
+  download: (period: string, part?: string, exclude?: string) => Promise<void>
 }
 
 export function PortfolioPage({ data, student, pack, busy, go, addDraft, confirm, evidence, download, exported, change, switchTo, pdf }:
   Props & { addDraft: () => void }) {
-  const items = confirmedItems(data)
-    .sort((a, b) => a.event.category.localeCompare(b.event.category, 'ru') || a.event.date.localeCompare(b.event.date))
+  const latest = data.submissions[0]
+  const [period, setPeriod] = useState(latest?.period ?? 'autumn')
+  const [omit, setOmit] = useState(false)
+  const target = latest?.status === 'revision' ? latest.targetId : undefined
+  const exclude = omit ? target : undefined
+  const all = ordered(confirmedItems(data))
+  const eligible = all.filter(a => inPeriod(a.event.date, period))
+  const items = pack ? eligible.filter(item => item.id !== exclude) : all
+  const sections = parts(items)
   const pending = data.events.filter(event => data.registrations.some(row => row.eventId === event.id && !row.achievement))
+  const missing = pending.filter(e => inPeriod(e.date, period)).map(e => e.title + ' · нет подтверждения организатора')
+  for (const draft of data.drafts.filter(d => inPeriod(d.date, period))) {
+    const request = data.external.find(r => r.draft.title === draft.title && r.draft.date === draft.date)
+    if (request?.status !== 'approved') missing.push(draft.title + ' · ' +
+      (!request ? 'нет документа' : request.status === 'pending' ? 'на проверке' : 'нужны исправления'))
+  }
 
   return <div className="stack">
     <h1>{pack ? 'Пакет ПГАС' : 'Профиль'}</h1>
@@ -33,12 +49,41 @@ export function PortfolioPage({ data, student, pack, busy, go, addDraft, confirm
       <div><h2>{student.name}</h2><small>{student.group} · {student.department}</small></div>
     </div>
     {!pack && <ProfileEditor data={data} busy={busy} change={change}/>}
-    {pack && <div className="package row">
-      <FolderOpen/><span><strong>Осенний семестр 2026</strong><small>Подтверждённых записей · {items.length}</small></span>
-    </div>}
+    {pack && <>
+      <label className="field">Осенняя кампания · период достижений
+        <select value={period} onChange={e => { setPeriod(e.target.value); setOmit(false) }}>
+          {periods.map(p => <option key={p.id} value={p.id}>{p.label}</option>)}
+        </select>
+      </label>
+      <small>Для работы за период учитывается дата окончания. За пределами периода · {all.length - eligible.length}</small>
+      {!!missing.length && <div className="card stack">
+        <strong>Не войдут в пакет · {missing.length}</strong>
+        {missing.map((reason, i) => <small key={i}>{reason}</small>)}
+        <small>Проверить документы и запросить справку можно в профиле.</small>
+      </div>}
+      {target && eligible.some(a => a.id === target) && <label className="row">
+        <input type="checkbox" checked={omit} onChange={e => setOmit(e.target.checked)}/>
+        Исключить запись с замечанием · {eligible.find(a => a.id === target)?.event.title}
+      </label>}
+      {!!items.length && <div className="card stack">
+        <h2>Состав пакета</h2>
+        <small>Личное заявление · перечней {sections.length} · приложений {items.length}</small>
+        <button className="secondary" disabled={busy} onClick={() => download(period, 'statement', exclude)}>
+          <Download/>Заявление PDF
+        </button>
+        {sections.map(({ label, entries }, i) => <div key={label}>
+          <strong>{label}</strong>
+          {entries.map(entry => <small key={entry.id}>№ {items.indexOf(entry) + 1} · {entry.event.title} · {entry.event.award}</small>)}
+          <button className="link" disabled={busy} onClick={() => download(period, String(i + 1), exclude)}>
+            Скачать раздел {i + 1} с приложениями
+          </button>
+        </div>)}
+      </div>}
+      {(!!items.length || latest) && <ApplicationPanel data={data} busy={busy} change={change}
+        switchTo={switchTo} pdf={pdf} items={items} period={period} exclude={exclude}/>}
+    </>}
     {items.length > 0
       ? <>
-        {pack && <ApplicationPanel data={data} busy={busy} change={change} switchTo={switchTo} pdf={pdf}/>}
         <h2>{pack ? 'Перечень и приложения' : 'Мои достижения'}</h2>
         {items.map(({ event, id, role, confirmedAt, confirmedBy, points, regulation, photoId }, index) =>
           <article key={id} className="card achievement stack">
@@ -62,14 +107,14 @@ export function PortfolioPage({ data, student, pack, busy, go, addDraft, confirm
           </article>)}
         {pack
           ? <>
-            <small>PDF содержит текущие подтверждения и приложения. Для официальной подачи используйте личный кабинет ВятГУ.</small>
-            <button className="secondary" disabled={busy} onClick={download}><Download/>Скачать PDF</button>
+            <small>Единый PDF содержит заявление, перечни и приложения. Демо — не для подачи.</small>
+            <button className="secondary" disabled={busy} onClick={() => download(period, undefined, exclude)}><Download/>Скачать PDF</button>
             {exported && <span role="status" className="signup"><FileCheck2/>PDF сформирован</span>}
           </>
           : <button className="primary" onClick={() => go('ПГАС')}><FolderOpen/>Собрать пакет</button>}
       </>
       : (pack || !pending.length) && <div className="empty">
-        <Award/><h2>Пока нет достижений</h2>
+        <Award/><h2>{pack && all.length ? 'Нет записей в этом составе' : 'Пока нет достижений'}</h2>
         <p>В пакет войдут только подтверждённые записи с документами. Начните с афиши.</p>
         <button className="primary" onClick={() => go('Афиша')}>Перейти на афишу</button>
       </div>}
@@ -79,18 +124,16 @@ export function PortfolioPage({ data, student, pack, busy, go, addDraft, confirm
         <strong>{event.title} · {date(event.date)}</strong>
         {data.registrations.find(r => r.eventId === event.id)?.teamName &&
           <small>Команда · {data.registrations.find(r => r.eventId === event.id)?.teamName}</small>}
-        <p>Участие должен подтвердить организатор.</p>
+        {data.registrations.find(r => r.eventId === event.id)?.requested
+          ? <p>Запрос на справку передан организатору в демо.</p>
+          : <button className="secondary" disabled={busy}
+              onClick={() => change({ type: 'requestProof', eventId: event.id }, () => {})}>Запросить справку</button>}
         <button className="secondary" disabled={busy} onClick={() => confirm(event)}>Перейти к организатору</button>
       </div>)}
       <h2>Внешние достижения</h2>
-      <p>Если события нет в афише, создайте черновик. В пакет ПГАС он не попадёт.</p>
+      <p>Создайте черновик и отправьте документ ответственному. После проверки достижение войдёт в пакет.</p>
       <button className="secondary" onClick={addDraft}><Plus/>Добавить черновик</button>
-      {data.drafts.map(item =>
-        <article className="card stack" key={item.date + item.title}>
-          <small>Черновик · {date(item.date)}</small>
-          <strong>{item.title}</strong>
-          <small>{item.category}</small>
-        </article>)}
+      <ExternalPanel data={data} busy={busy} change={change} switchTo={switchTo}/>
     </>}
   </div>
 }

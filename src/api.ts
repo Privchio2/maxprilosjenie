@@ -50,9 +50,12 @@ function saveFile(file: Blob, filename: string) {
   link.remove()
 }
 
-export async function downloadPackage(actor: string): Promise<void> {
-  const file = await (await request('package', actor)).blob()
-  saveFile(file, 'pgas.pdf')
+export async function downloadPackage(actor: string, period: string, part?: string, exclude?: string): Promise<void> {
+  const params = new URLSearchParams({ period })
+  if (part) params.set('part', part)
+  if (exclude) params.set('exclude', exclude)
+  const file = await (await request('package?' + params, actor)).blob()
+  saveFile(file, part ? 'pgas-' + part + '.pdf' : 'pgas.pdf')
   window.dispatchEvent(new Event('demo-export'))
 }
 

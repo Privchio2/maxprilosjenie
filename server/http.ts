@@ -39,7 +39,8 @@ async function parseAction(req: IncomingMessage): Promise<unknown> {
     if (bytes > 16_384) throw new DomainError(413, 'Слишком большой запрос.')
     throw new DomainError(400, 'Не удалось прочитать запрос.')
   }
-  if (bytes > 16_384 && (action?.type !== 'clubRecord' || action.stage !== 'award' ||
+  const upload = action?.type === 'submitExternal' || (action?.type === 'clubRecord' && action.stage === 'award')
+  if (bytes > 16_384 && (!upload ||
       typeof action.photo !== 'string' || bytes - Buffer.byteLength(action.photo) > 16_384)) {
     throw new DomainError(413, 'Слишком большой запрос.')
   }
@@ -71,12 +72,13 @@ async function api(req: IncomingMessage, res: ServerResponse, path: string, stor
     if (roster) {
       file = await rosterPdf(store.roster(cookie, actor, roster[1]))
     } else {
+      const query = new URLSearchParams(path === '/api/package' ? req.url?.split('?')[1] : '')
       const portfolio = submitted ? store.submitted(cookie, actor, Number(submitted[1]))
-        : store.portfolio(cookie, actor, evidence?.[1])
+        : store.portfolio(cookie, actor, evidence?.[1], query.get('period') ?? undefined, query.get('exclude') ?? undefined)
       const photos = store.photos(cookie, portfolio)
       file = evidence
         ? await evidencePdf(portfolio.student, portfolio.achievements[0], photos)
-        : await packagePdf(portfolio, photos)
+        : await packagePdf(portfolio, photos, query.get('part') ?? undefined)
     }
     res.writeHead(200, {
       'Content-Type': 'application/pdf',

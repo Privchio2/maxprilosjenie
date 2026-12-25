@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { BadgeCheck, Camera, Check, CirclePlus, Drama, ShieldCheck, Trophy, UsersRound } from 'lucide-react'
 import type { Change, Participation, State, Student } from '../shared/types'
 import { levels } from '../shared/events'
-import { clubActors, creative, demoAwardPoints, photoLimit, photoSide, stages, type ClubNumber, type Stage } from '../shared/club'
+import { clubActors, duties, creative, demoAwardPoints, photoLimit, photoSide, stages, type ClubNumber, type Stage } from '../shared/club'
 import './club.css'
 
 type Props = { data: State; busy: boolean; change: Change; switchTo: (id: string) => void }
@@ -11,8 +11,8 @@ const directorOptions = directors.map(person => <option key={person.id} value={p
 const date = (value: string) => value.split('-').reverse().join('.')
 const beginning = '2026-09-01', end = '2026-12-31'
 
-function People({ students, roles, setRoles, initial, busy }: {
-  students: Student[]; roles: Record<string, string>; setRoles: (roles: Record<string, string>) => void
+function People({ students, roles, setRoles, initial, busy, fixed }: {
+  fixed?: boolean; students: Student[]; roles: Record<string, string>; setRoles: (roles: Record<string, string>) => void
   initial: (id: string) => string; busy: boolean
 }) {
   return <div className="list">
@@ -29,7 +29,7 @@ function People({ students, roles, setRoles, initial, busy }: {
           <span>{person.name}<small>{person.group}</small></span>
         </label>
         {checked && <input aria-label={'Функция — ' + person.name} disabled={busy} required
-          placeholder="Функция в номере" minLength={2} maxLength={48} value={roles[person.id]}
+          readOnly={fixed} placeholder="Функция в номере" minLength={2} maxLength={48} value={roles[person.id]}
           onChange={e => setRoles({ ...roles, [person.id]: e.target.value })}/>}
       </div>
     })}
@@ -40,16 +40,23 @@ function chosen(roles: Record<string, string>): Participation[] {
   return Object.entries(roles).map(([studentId, role]) => ({ studentId, role }))
 }
 
-function Membership({ data, busy, change, switchTo }: Props) {
+export function Membership({ data, busy, change, switchTo }: Props) {
+  const service = data.actor === 'reviewer'
+  const [duty, setDuty] = useState(duties[0].role)
   const [roles, setRoles] = useState<Record<string, string>>({})
   const [from, setFrom] = useState(beginning)
   const [to, setTo] = useState(end)
   return <>
     <form className="stack" onSubmit={e => {
       e.preventDefault()
-      change({ type: 'clubMembership', participants: chosen(roles), from, to }, () => setRoles({}))
+      change({ type: 'clubMembership', duty: service ? duty : undefined,
+        participants: chosen(roles), from, to }, () => setRoles({}))
     }}>
-      <p>Укажите период работы в клубе и функцию каждого студента. Справка появится в его портфолио.</p>
+      {service ? <label className="field">Функция и ответственный
+        <select value={duty} onChange={e => { setDuty(e.target.value); setRoles({}) }}>
+          {duties.map(d => <option value={d.role} key={d.role}>{d.role} · {d.organizer}</option>)}
+        </select>
+      </label> : <p>Укажите период работы в клубе и функцию каждого студента. Справка появится в его портфолио.</p>}
       <div className="club-dates">
         <label className="field">С
           <input type="date" min={beginning} max={end} required value={from} onChange={e => setFrom(e.target.value)}/>
@@ -58,11 +65,11 @@ function Membership({ data, busy, change, switchTo }: Props) {
           <input type="date" min={from} max={end} required value={to} onChange={e => setTo(e.target.value)}/>
         </label>
       </div>
-      <People students={data.students} roles={roles} setRoles={setRoles} busy={busy} initial={() => 'Участник студии'}/>
+      <People students={data.students} roles={roles} setRoles={setRoles} busy={busy} initial={() => service ? duty : 'Участник студии'} fixed={service}/>
       <button className="primary" disabled={busy || !chosen(roles).length}><BadgeCheck/>Подтвердить состав</button>
     </form>
     {data.club.members.length > 0 && <div className="list">
-      {data.club.members.map(member => <button className="event-row" key={member.studentId + member.from}
+      {data.club.members.map(member => <button className="event-row" key={member.studentId + member.role + member.from}
         disabled={busy} onClick={() => switchTo(member.studentId)}>
         <BadgeCheck className="success"/>
         <span>{data.students.find(s => s.id === member.studentId)?.name} · {member.role}
@@ -145,7 +152,7 @@ function History({ number, data }: { number: ClubNumber; data: State }) {
   </details>
 }
 
-async function preparePhoto(file: File): Promise<string> {
+export async function preparePhoto(file: File): Promise<string> {
   if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 15_000_000) {
     throw new Error('Выберите JPEG, PNG или WebP до 15 МБ.')
   }

@@ -17,7 +17,8 @@ import {
 import { brand, tagline, type Action, type CampusEvent, type State } from '../shared/types'
 import { act, downloadPackage, downloadRoster, downloadSubmission, getState, viewEvidence } from './api'
 import { clubActors } from '../shared/club'
-import { ClubPage } from './club'
+import { ExternalPanel } from './external'
+import { ClubPage, Membership } from './club'
 import { Commission } from './commission'
 import { Agenda, EventDetails } from './agenda'
 import { Organizer } from './organizer'
@@ -114,9 +115,10 @@ function App() {
   const { actor, students, events, registrations } = data
   const organizer = actor === 'organizer'
   const office = actor === 'office'
+  const reviewer = actor === 'reviewer'
   const commission = actor === 'commission'
   const club = clubActors.some(person => person.id === actor)
-  const label = organizer ? 'Организатор' : office ? 'Сотрудник' : commission ? 'Комиссия'
+  const label = reviewer ? 'Ответственный' : organizer ? 'Организатор' : office ? 'Сотрудник' : commission ? 'Комиссия'
     : actor === 'club' ? 'Студклуб' : club ? 'Номер' : 'Студент'
   const unread = data.submissions[0]?.decidedAt && !data.submissions[0]?.readAt
   const submittedPdf = (id: number) => void run(() => downloadSubmission(actor, id))
@@ -155,6 +157,13 @@ function App() {
       </header>
       <main className="content" ref={content}>
         {club ? <ClubPage key={actor} data={data} busy={busy} change={change} switchTo={switchTo}/>
+          : reviewer ? <div className="stack">
+            <ExternalPanel data={data} busy={busy} change={change} switchTo={switchTo}/>
+            <details className="card">
+              <summary>Подтвердить работу за период</summary>
+              <Membership data={data} busy={busy} change={change} switchTo={switchTo}/>
+            </details>
+          </div>
           : commission ? <Commission data={data} busy={busy} change={change} switchTo={switchTo} pdf={submittedPdf}/>
           : office ? <Inbox data={data} busy={busy} change={change} switchTo={switchTo}/>
           : organizer
@@ -181,9 +190,9 @@ function App() {
                 go={go} busy={busy} addDraft={() => show({ kind: 'draft' })}
                 confirm={actionAfterSignup}
                 evidence={id => void run(() => viewEvidence(actor, id))}
-                exported={exported} download={() => run(async () => {
+                exported={exported} download={(period, part, exclude) => run(async () => {
                   setExported(false)
-                  await downloadPackage(actor)
+                  await downloadPackage(actor, period, part, exclude)
                   setExported(true)
                 })}/>}
       </main>
@@ -216,6 +225,11 @@ function App() {
               <span>{person.name}<small>{person.id === 'club' ? 'Состав и назначение руководителей' : 'Руководитель номера'}</small></span>
               {actor === person.id && <Check aria-label="Выбрано"/>}
             </button>)}
+          <button onClick={() => switchTo('reviewer')} disabled={busy}>
+            <span className="avatar"><ClipboardCheck/></span>
+            <span>Ответственный<small>Внешние достижения и общественная работа</small></span>
+            {reviewer && <Check aria-label="Выбрано"/>}
+          </button>
           <button onClick={() => switchTo('commission')} disabled={busy}>
             <span className="avatar"><ClipboardCheck/></span>
             <span>Комиссия ПГАС<small>Проверка пакетов и решения</small></span>

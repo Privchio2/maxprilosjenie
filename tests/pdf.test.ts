@@ -38,13 +38,13 @@ test('Отдельное подтверждение занимает одну с
 
 test('Длинный перечень занимает две страницы, для каждого приложения есть обратная ссылка', async () => {
   const items = Array.from({ length: 12 }, (_, i) => ({ ...achievements[0], id: String(i) }))
-  const data = checkPdf(await packagePdf({ student, achievements: items }), 2 + items.length)
+  const data = checkPdf(await packagePdf({ student, achievements: items }), 3 + items.length)
   assert.equal(data.match(/\/S \/GoTo\b/g)?.length, 2 * items.length)
 })
 
 test('Кириллица, семь граф, нумерация и персональные доказательства читаются в PDF', async t => {
   const pdf = await packagePdf({ student, achievements: [...achievements].reverse() })
-  checkPdf(pdf, 2 * achievements.length)
+  checkPdf(pdf, 1 + 2 * achievements.length)
   // В Windows утилита Xpdf из комплекта Git принимает на вход только путь к файлу.
   const dir = mkdtempSync(join(tmpdir(), 'pgas-'))
   writeFileSync(join(dir, 'test.pdf'), pdf)
@@ -56,17 +56,18 @@ test('Кириллица, семь граф, нумерация и персон�
   assert.ifError(result.error)
   assert.equal(result.status, 0, result.stderr)
   const pages = result.stdout.trim().split('\f').map(text => text.replace(/\s+/gu, ' '))
-  assert.equal(pages.length, 2 * achievements.length)
+  assert.equal(pages.length, 1 + 2 * achievements.length)
   pages.forEach((text, i) => {
     assert.ok(text.includes(student.name) && text.includes(student.group))
     assert.ok(text.includes('Демо — не для подачи'))
     assert.ok(text.includes(`Стр. ${i + 1} из ${pages.length}`))
     assert.ok(students.slice(1).every(other => !text.includes(other.name)))
   })
-  const awards = pages.slice(achievements.length)
+  assert.ok(pages[0].includes('Заявление'))
+  const awards = pages.slice(1 + achievements.length)
   const sorted = [...achievements].sort((a, b) => a.event.category.localeCompare(b.event.category, 'ru'))
   sorted.forEach(({ event, role }, i) => {
-    const list = pages[i]
+    const list = pages[i + 1]
     assert.ok(list.includes('Приложение к заявлению ' + student.code))
     assert.ok(list.includes(student.department))
     assert.ok(list.includes('Перечень достижений по ' + event.category.toLowerCase().replace(/ая$/, 'ой') + ' деятельности'))

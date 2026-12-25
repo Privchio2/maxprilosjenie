@@ -1,6 +1,7 @@
+import { periods, previewIds } from '../shared/pgas'
 import { useState } from 'react'
 import { Bell, Check, ClipboardCheck, Download, Send } from 'lucide-react'
-import type { Change, Decision, State, Submission } from '../shared/types'
+import type { Achievement, Change, Decision, State, Submission } from '../shared/types'
 import { date } from './agenda'
 
 type Props = {
@@ -12,7 +13,7 @@ type Props = {
 }
 
 const names = {
-  pending: 'На проверке', approved: 'ПГАС назначена', rejected: 'ПГАС не назначена',
+  pending: 'На проверке', approved: 'ПГАС назначена (демо)', rejected: 'ПГАС не назначена (демо)',
   revision: 'Нужны исправления', reserve: 'В резерве',
 }
 const format = (time: string) => new Date(time).toLocaleString('ru-RU', {
@@ -21,18 +22,26 @@ const format = (time: string) => new Date(time).toLocaleString('ru-RU', {
 
 function Summary({ item }: { item: Submission }) {
   const pending = item.status === 'pending' || item.status === 'reserve'
+  const target = item.achievements.find(a => a.id === item.targetId)
   const issue = item.status === 'rejected' || item.status === 'revision'
   return <>
     <span className={'status' + (pending ? ' pending' : issue ? ' issue' : '')}>
       {names[item.status]}
     </span>
     <small>Заявка № {item.id} · {format(item.sentAt)}<br/>Достижений в заявке · {item.achievements.length}</small>
+    <small>{periods.find(p => p.id === (item.period ?? 'autumn'))?.label}</small>
+    {item.previousId && <p>Исправление заявки № {item.previousId} · {item.correction || 'Обновлены данные'}</p>}
+    {target && <strong>{item.targetType === 'evidence' ? 'Приложение' : 'Запись'} № {item.achievements.indexOf(target) + 1}
+      {' · '}{target.event.title}{item.targetType === 'evidence' && ' · ' + target.event.award}</strong>}
     {item.comment && <p className="decision-comment">{item.comment}</p>}
     {item.decidedAt && <small>Решение демо-комиссии · {format(item.decidedAt)}</small>}
   </>
 }
 
-export function ApplicationPanel({ data, busy, change, switchTo, pdf }: Props) {
+export function ApplicationPanel({ data, busy, change, switchTo, pdf, items, period, exclude }: Props & {
+  items: Achievement[]; period: string; exclude?: string
+}) {
+  const [correction, setCorrection] = useState('')
   const [item, ...previous] = data.submissions
   const unread = item?.decidedAt && !item.readAt
   return <section className="card stack pgas-send">
@@ -46,9 +55,14 @@ export function ApplicationPanel({ data, busy, change, switchTo, pdf }: Props) {
         <Download/>Отправленный пакет
       </button>
     </>}
-    {(!item || item.status === 'revision') && <>
-      <p>В демо-комиссию уйдут все подтверждённые достижения с приложениями. В ВятГУ документы не отправляются.</p>
-      <button className="primary" disabled={busy} onClick={() => change({ type: 'submitPgas' }, () => {})}>
+    {!!items.length && (!item || item.status === 'revision') && <>
+      {item && <label className="field">Что исправлено{item.targetId && ' (обязательно)'}
+        <textarea rows={3} maxLength={500} placeholder="Уточните запись или опишите замену документа в профиле"
+          value={correction} onChange={e => setCorrection(e.target.value)}/>
+      </label>}
+      <p>В демо-комиссию уйдут заявление и записи из состава выше. В ВятГУ документы не отправляются.</p>
+      <button className="primary" disabled={busy || (!!item?.targetId && correction.trim().length < 3)}
+        onClick={() => change({ type: 'submitPgas', expected: previewIds(items), period, exclude, correction }, () => setCorrection(''))}>
         <Send/>{item ? 'Подать повторно' : 'Отправить на проверку'}
       </button>
     </>}
@@ -68,6 +82,8 @@ export function ApplicationPanel({ data, busy, change, switchTo, pdf }: Props) {
 
 function Review({ item, busy, change, pdf, switchTo }: Props & { item: Submission }) {
   const [decision, setDecision] = useState<Decision | ''>('')
+  const [targetId, setTargetId] = useState('')
+  const [targetType, setTargetType] = useState<'record' | 'evidence'>('record')
   const [comment, setComment] = useState('')
   const needsComment = decision === 'revision' || decision === 'rejected'
   const canReview = item.status === 'pending' || item.status === 'reserve'
@@ -92,7 +108,8 @@ function Review({ item, busy, change, pdf, switchTo }: Props & { item: Submissio
     <button className="secondary" disabled={busy} onClick={() => pdf(item.id)}><Download/>Пакет с приложениями</button>
     {canReview && <form className="stack" onSubmit={e => {
       e.preventDefault()
-      if (decision) change({ type: 'reviewPgas', id: item.id, decision, comment }, () => {
+      if (decision) change({ type: 'reviewPgas', id: item.id, decision, comment,
+        ...(decision === 'revision' && targetId ? { targetId, targetType } : {}) }, () => {
         setDecision('')
         setComment('')
       })
@@ -108,6 +125,20 @@ function Review({ item, busy, change, pdf, switchTo }: Props & { item: Submissio
           <option value="rejected">Отказать</option>
         </select>
       </label>
+      {decision === 'revision' && <>
+        <label className="field">Замечание к записи
+          <select value={targetId} onChange={e => setTargetId(e.target.value)}>
+            <option value="">Заявление или профиль</option>
+            {item.achievements.map((a, i) => <option key={a.id} value={a.id}>№ {i + 1} · {a.event.title}</option>)}
+          </select>
+        </label>
+        {targetId && <label className="field">Что исправить
+          <select value={targetType} onChange={e => setTargetType(e.target.value as 'record' | 'evidence')}>
+            <option value="record">Сведения о достижении</option>
+            <option value="evidence">Подтверждающий документ</option>
+          </select>
+        </label>}
+      </>}
       <label className="field">Комментарий студенту{needsComment ? ' (обязательно)' : ''}
         <textarea rows={3} maxLength={500} value={comment} required={needsComment}
           placeholder={needsComment ? 'Объясните причину решения' : 'Текст уведомления'}

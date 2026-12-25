@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { DatabaseSync } from 'node:sqlite'
 import type { Achievement, CampusEvent, Participation, Student } from '../shared/types.ts'
 import {
-  clubActors, creative, demoAwardPoints, photoLimit, photoSide, stages,
+  clubActors, creative, duties, demoAwardPoints, photoLimit, photoSide, stages,
   type ClubEntry, type ClubState, type Stage,
 } from '../shared/club.ts'
 import { DomainError } from './errors.ts'
@@ -30,6 +30,18 @@ export function initClub(db: DatabaseSync) {
       PRIMARY KEY (demo, number_id, student, stage, normalized),
       FOREIGN KEY (demo, number_id) REFERENCES club_numbers(demo, id) ON DELETE CASCADE
     ) STRICT;
+    CREATE TABLE IF NOT EXISTS photo_claims (
+      demo TEXT NOT NULL, student TEXT NOT NULL, photo TEXT NOT NULL,
+      PRIMARY KEY (demo,student,photo),
+      FOREIGN KEY (demo,photo) REFERENCES club_photos(demo,id) ON DELETE CASCADE
+    ) STRICT;
+    INSERT OR IGNORE INTO photo_claims SELECT demo, student, evidence FROM club_entries WHERE stage = 'award';
+    CREATE TABLE IF NOT EXISTS duty_members (
+      demo TEXT NOT NULL REFERENCES demos(id) ON DELETE CASCADE,
+      student TEXT NOT NULL, role TEXT NOT NULL, since TEXT NOT NULL, until TEXT NOT NULL,
+      evidence TEXT NOT NULL, confirmed_at TEXT NOT NULL, organizer TEXT NOT NULL,
+      PRIMARY KEY (demo, student, role, since)
+    ) STRICT;
     CREATE TABLE IF NOT EXISTS club_members (
       demo TEXT NOT NULL REFERENCES demos(id) ON DELETE CASCADE,
       student TEXT NOT NULL, role TEXT NOT NULL, since TEXT NOT NULL, until TEXT NOT NULL,
@@ -45,6 +57,13 @@ function directorName(actor: unknown) {
 
 export function clubView(db: DatabaseSync, demo: string, actor: string): ClubState {
   const manager = actor === 'club'
+  if (actor === 'reviewer') return {
+    numbers: [],
+    members: db.prepare('SELECT student, role, since, until FROM duty_members WHERE demo = ? ORDER BY rowid DESC')
+      .all(demo).map(row => ({
+        studentId: String(row.student), role: String(row.role), from: String(row.since), to: String(row.until),
+      })),
+  }
   if (!manager && !directorName(actor)) return { numbers: [], members: [] }
   const numbers = db.prepare(`
     SELECT id, event_id, title, director FROM club_numbers
@@ -104,7 +123,7 @@ function participants(input: unknown, students: Student[], group?: string): Part
 
 // Браузер перекодирует фото в обычный JPEG. Здесь проверяем маркеры,
 // размеры и целостность границ сегментов до записи в SQLite.
-function parsePhoto(value: unknown): Buffer {
+export function parsePhoto(value: unknown): Buffer {
   const invalid = new DomainError(400, 'Прикрепите фото награды в формате JPEG до 1 МБ.')
   if (typeof value !== 'string' || !value.startsWith('data:image/jpeg;base64,') ||
       value.length > Math.ceil(photoLimit / 3) * 4 + 23) throw invalid
@@ -140,6 +159,24 @@ function parsePhoto(value: unknown): Buffer {
   throw invalid
 }
 
+// Один и тот же снимок может подтверждать участие нескольких студентов в команде.
+export function savePhoto(db: DatabaseSync, demo: string, id: string, raw: unknown, students: string[], replaces?: string) {
+  const jpeg = parsePhoto(raw)
+  const duplicate = db.prepare(`
+    SELECT 1 FROM photo_claims c JOIN club_photos p ON c.demo = p.demo AND c.photo = p.id
+    WHERE c.demo = ? AND c.student = ? AND p.jpeg = ? AND p.id <> ?
+  `)
+  for (const student of students) {
+    if (duplicate.get(demo, student, jpeg, replaces ?? '')) throw new DomainError(409, 'Этот диплом уже прикреплён к достижению студента.')
+  }
+  db.prepare('INSERT INTO club_photos VALUES (?, ?, ?)').run(demo, id, jpeg)
+  for (const student of students) {
+    // Архивные снимки оставляем для воспроизведения отправленных пакетов.
+    if (replaces) db.prepare('DELETE FROM photo_claims WHERE demo = ? AND student = ? AND photo = ?').run(demo, student, replaces)
+    db.prepare('INSERT INTO photo_claims VALUES (?, ?, ?)').run(demo, student, id)
+  }
+}
+
 export function clubPhoto(db: DatabaseSync, demo: string, photoId: string): Buffer {
   const row = db.prepare('SELECT jpeg FROM club_photos WHERE demo = ? AND id = ?').get(demo, photoId)
   if (!row) throw new DomainError(404, 'Фото награды не найдено.')
@@ -149,7 +186,9 @@ export function clubPhoto(db: DatabaseSync, demo: string, photoId: string): Buff
 // Store оборачивает действие в одну транзакцию, включая запись снимка и состава.
 export function handleClubAction(db: DatabaseSync, demo: string, actor: string, action: Record<string, unknown>): boolean {
   if (typeof action.type !== 'string' || !['clubCreate', 'clubAssign', 'clubMembership', 'clubRecord'].includes(action.type)) return false
-  if (action.type !== 'clubRecord' && actor !== 'club') throw new DomainError(403, 'Доступно руководителю студклуба.')
+  const duty = action.type === 'clubMembership' && duties.find(d => d.role === action.duty)
+  if (action.type === 'clubMembership' && action.duty !== undefined && !duty) throw new DomainError(400, 'Выберите функцию.')
+  if (action.type !== 'clubRecord' && actor !== (duty ? 'reviewer' : 'club')) throw new DomainError(403, 'Требуется соответствующая роль ответственного.')
   const { director, numberId } = action
   if (action.type === 'clubCreate' || action.type === 'clubAssign') {
     if (!(director === null && action.type === 'clubAssign') &&
@@ -177,6 +216,18 @@ export function handleClubAction(db: DatabaseSync, demo: string, actor: string, 
     const from = day(action.from), to = day(action.to)
     if (to < from) throw new DomainError(400, 'Проверьте начало и конец периода.')
     const people = participants(action.participants, eventView(db, demo, actor).students)
+    if (duty) {
+      const overlap = db.prepare('SELECT 1 FROM duty_members WHERE demo = ? AND student = ? AND role = ? AND since <= ? AND until >= ?')
+      const add = db.prepare('INSERT INTO duty_members VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+      for (const person of people) {
+        if (person.role !== duty.role) throw new DomainError(400, 'Проверьте функцию.')
+        if (overlap.get(demo, person.studentId, duty.role, to, from)) {
+          throw new DomainError(409, 'Функция уже подтверждена за часть этого периода.')
+        }
+        add.run(demo, person.studentId, duty.role, from, to, evidence, now, duty.organizer)
+      }
+      return true
+    }
     const overlaps = db.prepare(
       'SELECT 1 FROM club_members WHERE demo = ? AND student = ? AND since <= ? AND until >= ?'
     )
@@ -224,7 +275,7 @@ export function handleClubAction(db: DatabaseSync, demo: string, actor: string, 
     }
   }
   if (stage === 'award') {
-    db.prepare('INSERT INTO club_photos VALUES (?, ?, ?)').run(demo, evidence, parsePhoto(action.photo))
+    savePhoto(db, demo, evidence, action.photo, people.map(p => p.studentId))
   }
   const append = db.prepare('INSERT INTO club_entries VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
   for (const person of people) {
@@ -262,16 +313,21 @@ export function clubAchievements(db: DatabaseSync, demo: string, studentId: stri
       ...(award ? { photoId: evidenceId, points: demoAwardPoints, note: 'Демо-балл за награду. Оценку определяет комиссия.' } : {}),
     }
   })
-  const members = db.prepare('SELECT * FROM club_members WHERE demo = ? AND student = ?').all(demo, studentId)
+  const members = db.prepare(`
+    SELECT *, NULL AS organizer FROM club_members WHERE demo = ? AND student = ?
+    UNION ALL SELECT * FROM duty_members WHERE demo = ? AND student = ?
+  `).all(demo, studentId, demo, studentId)
   for (const row of members) {
+    const unit = row.organizer ? String(row.organizer) : undefined
     const period = ruDate(String(row.since)) + ' – ' + ruDate(String(row.until))
     items.push({
       id: row.evidence + '-' + studentId, evidenceId: String(row.evidence),
-      confirmedBy: clubActors[0].name, confirmedAt: String(row.confirmed_at), role: String(row.role),
+      confirmedBy: unit ?? clubActors[0].name, confirmedAt: String(row.confirmed_at), role: String(row.role),
       event: {
-        id: String(row.evidence), title: 'Участие в студклубе', date: String(row.until), time: '', place: '',
-        category: creative, level: 'Университетский', team: period, roles: [String(row.role)],
-        organizer: 'Студклуб', description: period, proof: 'reference', award: 'Справка об участии в студклубе',
+        id: String(row.evidence), title: unit ? String(row.role) : 'Участие в студклубе', date: String(row.until), time: '', place: '',
+        category: unit ? 'Общественная' : creative, level: 'Университетский', team: period, roles: [String(row.role)],
+        organizer: unit ?? 'Студклуб', description: period, proof: 'reference',
+        award: unit ? 'Справка об общественной работе' : 'Справка об участии в студклубе',
       },
     })
   }

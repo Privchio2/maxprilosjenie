@@ -1,3 +1,5 @@
+import { ordered, parts, periods, section } from '../shared/pgas.ts'
+import { DomainError } from './errors.ts'
 import { createRequire } from 'node:module'
 import PDFDocument from 'pdfkit'
 import { brand, type Achievement, type Portfolio, type Roster, type Student } from '../shared/types.ts'
@@ -67,7 +69,7 @@ function row(doc: PDFKit.PDFDocument, y: number, cells: string[], header = false
   return height
 }
 
-function listPage(doc: PDFKit.PDFDocument, student: Student, category: string) {
+function listPage(doc: PDFKit.PDFDocument, student: Student, { category, organizer }: Achievement['event']) {
   doc.addPage()
   const center = { width, align: 'center' } as const
   const kind = category.toLowerCase().replace(/ая$/, 'ой')
@@ -76,6 +78,7 @@ function listPage(doc: PDFKit.PDFDocument, student: Student, category: string) {
   font(doc, 10, false, '#333333').text(
     [student.name, student.group, student.department].join('   ·   '), left, 77, center,
   )
+  if (category === 'Общественная') fit(doc, 'Организатор · ' + organizer, left, 91, width, 13, 9, true, ink, 'center')
   font(doc, 9, false, '#333333').text(
     'Нажмите на строку для перехода к приложению. Пункты Положения приведены для примера и требуют проверки.',
     left, 515, { width },
@@ -83,17 +86,20 @@ function listPage(doc: PDFKit.PDFDocument, student: Student, category: string) {
   return 106 + row(doc, 106, columns.map(([title]) => title), true)
 }
 
-function list(doc: PDFKit.PDFDocument, student: Student, items: Achievement[]) {
+function list(doc: PDFKit.PDFDocument, student: Student, items: Achievement[], offset: number) {
   let y = 0
-  items.forEach(({ event, role, regulation }, index) => {
-    if (items[index - 1]?.event.category !== event.category) y = listPage(doc, student, event.category)
+  items.forEach(({ event, role, regulation }, i) => {
+    const index = offset + i
+    if (!i || section(items[i - 1]) !== section(items[i])) y = listPage(doc, student, event)
+    // У справок о работе за период дата окончания уже указана в интервале.
+    const when = event.proof === 'reference' && event.team.endsWith(date(event.date)) ? '' : date(event.date)
     const cells = [
-      String(index + 1), regulation || 'Пример', [event.title, event.team, date(event.date)].filter(Boolean).join(', '),
+      String(index + 1), regulation ? regulation + '\nпример' : 'Пример', [event.title, event.team, when].filter(Boolean).join(', '),
       event.proof ? '—' : event.award, event.level || '—', role || '—', event.category.toLowerCase(),
     ]
     let height = row(doc, y, cells)
     if (!height) {
-      y = listPage(doc, student, event.category)
+      y = listPage(doc, student, event)
       height = row(doc, y, cells)
       if (!height) throw new Error('Строка перечня не помещается на странице.')
     }
@@ -140,7 +146,7 @@ function certificate(doc: PDFKit.PDFDocument, student: Student, item: Achievemen
     fit(doc, [event.title, event.team, date(event.date), event.level].filter(Boolean).join(' · '),
       left, 259, column, 102, 13)
     fit(doc, 'Подтвердил(а) · ' + confirmedBy + '\n' + timeLabel(confirmedAt), left, 382, column, 62, 11, false, muted)
-    fit(doc, 'Баллы в демо · ' + (item.points ?? 0) + '\nОценку по Положению определяет комиссия.',
+    if (item.points !== undefined) fit(doc, 'Баллы в демо · ' + item.points + '\nОценку по Положению определяет комиссия.',
       left, 450, column, 52, 11, true, accent)
     return
   }
@@ -202,14 +208,36 @@ function render(title: string, draw: (doc: PDFKit.PDFDocument) => void): Promise
   })
 }
 
-export async function packagePdf({ student, achievements }: Portfolio, photo?: ReadPhoto): Promise<Buffer> {
+function statement(doc: PDFKit.PDFDocument, portfolio: Portfolio) {
+  const { student, achievements, period = 'autumn', previousId, correction } = portfolio
+  startPage(doc, 'ЛИЧНОЕ ЗАЯВЛЕНИЕ  /  ' + student.code)
+  font(doc, 13, true).text('В демонстрационную комиссию ПГАС', left, 84, { width, align: 'right' })
+  fit(doc, [student.name, student.group, student.department].join('  ·  '), left, 122, width, 46, 14)
+  font(doc, 22, true, accent).text('Заявление', left, 186)
+  fit(doc, 'Прошу рассмотреть мою кандидатуру для участия в конкурсе на повышенную государственную академическую стипендию. Прилагаю перечни достижений и подтверждающие документы.',
+    left, 230, width, 73, 14)
+  const term = periods.find(p => p.id === period)!.label
+  font(doc, 12, true).text(term + '   ·   Перечней — ' + parts(achievements).length + '   ·   Приложений — ' + achievements.length, left, 313)
+  if (previousId) fit(doc, 'Исправления к заявке № ' + previousId + (correction ? ' · ' + correction : ''),
+    left, 352, width, 106, 12)
+  font(doc, 11, false, muted).text('Учебный образец. Нет подписи, регистрации в вузе и решения о назначении.', left, 488)
+}
+
+export async function packagePdf(portfolio: Portfolio, photo?: ReadPhoto, part?: string): Promise<Buffer> {
+  const { student, achievements } = portfolio
   if (!achievements.length) throw new Error('Нет подтверждённых достижений')
-  const items = [...achievements].sort((a, b) =>
-    a.event.category.localeCompare(b.event.category, 'ru') || a.event.date.localeCompare(b.event.date),
-  )
+  const items = ordered(achievements)
+  const sections = parts(items)
+  const group = sections.find((_, i) => String(i + 1) === part)
+  if (part !== undefined && part !== 'statement' && !group) throw new DomainError(400, 'Выберите раздел пакета.')
   return render('Пакет ПГАС · Демо', doc => {
-    list(doc, student, items)
-    items.forEach((item, index) => certificate(doc, student, item, index + 1, photo))
+    if (!group) statement(doc, portfolio)
+    if (part === 'statement') return
+    const selected = group?.entries ?? items
+    // Нумерация остаётся общей даже при скачивании только одного раздела.
+    const offset = items.indexOf(selected[0])
+    list(doc, student, selected, offset)
+    selected.forEach((item, i) => certificate(doc, student, item, offset + i + 1, photo))
   })
 }
 

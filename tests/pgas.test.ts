@@ -184,3 +184,67 @@ test('Решения, выписки и сброс изолированы меж
   fails(409, () => db.roster('a', 'organizer', 'premiere'))
   assert.deepEqual(db.state('b').submissions, [other])
 })
+
+test('Сверка состава и периода, замечание только к своей строке, архив после исправления', () => {
+  const { act, as, prepare } = session('a')
+  prepare()
+  fails(400, () => act({ ...submit, period: 'spring' }))
+  fails(409, () => act({ ...submit, period: 'late' }))
+  fails(409, () => act({ ...submit, expected: [] }))
+  fails(400, () => act({ ...submit, exclude: 'premiere-mira' }))
+  const [first] = act({ ...submit, period: 'early' }).submissions
+  const saved = db.submitted('a', 'mira', first.id)
+  assert.equal(saved.period, 'early')
+  as('commission')
+  const action = { ...review(first.id, 'revision', 'Уточните роль'), targetType: 'record', targetId: 'premiere-mira' }
+  fails(400, () => act({ ...action, targetId: 'premiere-luka' }))
+  fails(400, () => act({ ...action, targetType: 'missing' }))
+  const [returned] = act(action).submissions
+  assert.equal(returned.targetId, 'premiere-mira')
+  assert.equal(returned.targetType, 'record')
+  as('mira')
+  fails(400, () => act(submit))
+  const [again, old] = act({ ...submit, correction: 'Ведущая открытия' }).submissions
+  assert.equal(again.previousId, first.id)
+  assert.deepEqual(old, returned)
+  assert.deepEqual(db.submitted('a', 'mira', first.id), saved)
+})
+
+test('Запрос подтверждения только от записанного студента, повтор и запрос после отметки отклоняются', () => {
+  const { act, as } = session('a')
+  const action = { type: 'requestProof', eventId: 'premiere' }
+  fails(409, () => act(action))
+  act({ type: 'register', eventId: 'premiere' })
+  assert.equal(act(action).registrations[0].requested, true)
+  fails(409, () => act(action))
+  assert.equal(as('luka').registrations.some(r => r.requested), false)
+  const requests = as('organizer').registrations.filter(r => r.requested)
+  assert.deepEqual(requests.map(r => r.studentId), ['mira'])
+  fails(403, () => act(action))
+  assert.equal(act(ready).registrations.some(r => r.requested), false)
+  as('mira')
+  fails(409, () => act(action))
+})
+
+test('Общественную работу подтверждает ответственный. Периоды одной функции не пересекаются', () => {
+  const { act, as } = session('a')
+  const record = (role: string) => ({
+    type: 'clubMembership', duty: role, from: '2026-09-01', to: '2026-11-01', participants: [{ role, studentId: 'mira' }],
+  })
+  const duty = record('Староста группы')
+  fails(403, () => act(duty))
+  as('club')
+  fails(403, () => act(duty))
+  as('reviewer')
+  fails(400, () => act(record('Иная функция')))
+  fails(403, () => act({ ...duty, duty: undefined }))
+  act(duty)
+  fails(409, () => act({ ...duty, from: '2026-10-12' }))
+  act(record('Куратор группы'))
+  act(record('Представитель профсоюза'))
+  assert.equal(as('luka').clubItems.length, 0)
+  as('mira')
+  const { achievements } = db.portfolio('a', 'mira', undefined, 'late')
+  assert.equal(new Set(achievements.map(a => a.event.organizer)).size, 3)
+  assert.ok(achievements.every(a => a.event.team.includes('01.09.2026') && a.event.proof === 'reference'))
+})

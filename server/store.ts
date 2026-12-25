@@ -1,6 +1,7 @@
 import { initRequests, applicationsFor, handleRequest } from './requests.ts'
+import { initExternal, externalState, handleExternal, parseDraft } from './external.ts'
 import { DatabaseSync } from 'node:sqlite'
-import type { CampusEvent, Draft, Portfolio, Registration, Roster, State } from '../shared/types.ts'
+import type { CampusEvent, Portfolio, Registration, Roster, State } from '../shared/types.ts'
 import { events, students } from './seed.ts'
 import { clubActors } from '../shared/club.ts'
 import { clubAchievements, clubPhoto, clubView, handleClubAction, initClub } from './club.ts'
@@ -17,23 +18,6 @@ function findEvent(events: CampusEvent[], id: unknown): CampusEvent {
   const event = events.find(item => item.id === id)
   if (!event) throw new DomainError(404, 'Событие не найдено.')
   return event
-}
-
-function parseDraft(value: unknown): Draft {
-  if (!isRecord(value)) throw new DomainError(400, 'Заполните черновик.')
-  const { date, category } = value
-  const title = typeof value.title === 'string' ? value.title.normalize().trim().replace(/\s+/gu, ' ') : ''
-  if (title.length < 2 || title.length > 100 || /\p{Cc}/u.test(title)) {
-    throw new DomainError(400, 'Укажите название от 2 до 100 символов.')
-  }
-  if (typeof date !== 'string' || !/^2026-(09|10|11|12)-\d{2}$/.test(date)
-    || Number.isNaN(Date.parse(date)) || new Date(date).toISOString().slice(0, 10) !== date) {
-    throw new DomainError(400, 'Выберите дату с 1 сентября по 31 декабря 2026 года.')
-  }
-  if (typeof category !== 'string' || !events.some(event => event.category === category)) {
-    throw new DomainError(400, 'Выберите вид деятельности.')
-  }
-  return { title, date, category }
 }
 
 function checkActor(current: string, expected: string) {
@@ -65,6 +49,11 @@ export class Store {
           (role IS NOT NULL AND evidence IS 'sample' AND confirmed_at IS NOT NULL)
         )
       ) STRICT;
+      CREATE TABLE IF NOT EXISTS evidence_requests (
+        demo TEXT NOT NULL, event TEXT NOT NULL, student TEXT NOT NULL,
+        PRIMARY KEY (demo, event, student),
+        FOREIGN KEY (demo, event, student) REFERENCES registrations(demo, event, student) ON DELETE CASCADE
+      ) STRICT;
       CREATE TABLE IF NOT EXISTS drafts (
         demo TEXT NOT NULL REFERENCES demos(id) ON DELETE CASCADE,
         student TEXT NOT NULL,
@@ -84,6 +73,7 @@ export class Store {
     initClub(this.db)
     initPgas(this.db)
     initRequests(this.db)
+    initExternal(this.db)
   }
 
   close() {
@@ -115,7 +105,9 @@ export class Store {
   private snapshot(demo: string, actor: string): State {
     const { students, events, extra } = eventView(this.db, demo, actor)
     const rows = this.db.prepare(`
-      SELECT event, student, role, confirmed_at FROM registrations
+      SELECT event, student, role, confirmed_at,
+        EXISTS (SELECT 1 FROM evidence_requests r WHERE r.demo = reg.demo AND r.event = reg.event AND r.student = reg.student) requested
+      FROM registrations reg
       WHERE demo = ? AND (student = ? OR ? = 'organizer')
       ORDER BY rowid
     `).all(demo, actor, actor)
@@ -125,6 +117,7 @@ export class Store {
       const options = registrationOptions(this.db, demo, event.id, studentId)
       return {
         ...options,
+        ...(row.requested && !row.confirmed_at ? { requested: true } : {}),
         eventId: event.id,
         studentId,
         achievement: row.confirmed_at === null ? null : {
@@ -144,7 +137,7 @@ export class Store {
     }))
     const applications = applicationsFor(this.db, demo, actor)
     return {
-      actor, students, events, registrations, drafts, applications, ...extra,
+      actor, students, events, registrations, drafts, applications, ...extra, ...externalState(this.db, demo, actor),
       submissions: submissions(this.db, demo, actor),
       club: clubView(this.db, demo, actor),
       clubItems: clubAchievements(this.db, demo, actor),
@@ -163,7 +156,7 @@ export class Store {
       switch (action.type) {
         case 'switch': {
           const next = action.actor
-          const allowed = ['organizer', 'office', 'commission', ...clubActors.map(a => a.id), ...students.map(s => s.id)]
+          const allowed = ['organizer', 'office', 'reviewer', 'commission', ...clubActors.map(a => a.id), ...students.map(s => s.id)]
           if (typeof next !== 'string' || !allowed.includes(next)) {
             throw new DomainError(400, 'Выберите демо-профиль.')
           }
@@ -174,7 +167,7 @@ export class Store {
           this.db.prepare('DELETE FROM demos WHERE id = ?').run(demo)
           return this.snapshot(demo, this.init(demo))
         case 'submitPgas':
-          submitPgas(this.db, demo, this.snapshot(demo, actor))
+          submitPgas(this.db, demo, this.snapshot(demo, actor), action)
           break
         case 'readPgas':
         case 'reviewPgas':
@@ -198,12 +191,24 @@ export class Store {
         case 'issueRequest':
           handleRequest(this.db, demo, actor, action, isStudent)
           break
+        case 'requestProof': {
+          if (!isStudent) throw new DomainError(403, 'Запрос доступен студенту.')
+          const event = findEvent(eventView(this.db, demo, actor).events, action.eventId)
+          const result = this.db.prepare(`
+            INSERT OR IGNORE INTO evidence_requests
+            SELECT demo, event, student FROM registrations
+            WHERE demo = ? AND event = ? AND student = ? AND confirmed_at IS NULL
+          `).run(demo, event.id, actor)
+          if (!result.changes) throw new DomainError(409, 'Нужна запись на событие без подтверждения и открытого запроса.')
+          break
+        }
         case 'confirm':
           if (actor !== 'organizer') throw new DomainError(403, 'Участие подтверждает организатор.')
           this.confirm(demo, findEvent(eventView(this.db, demo, actor).events, action.eventId), action.participants, action.evidence)
           break
         default:
-          if (!handleEventAction(this.db, demo, actor, action) && !handleClubAction(this.db, demo, actor, action)) {
+          if (!handleEventAction(this.db, demo, actor, action) &&
+              !handleExternal(this.db, demo, actor, action, isStudent) && !handleClubAction(this.db, demo, actor, action)) {
             throw new DomainError(400, 'Неизвестное действие.')
           }
       }
@@ -256,10 +261,10 @@ export class Store {
     return { event, evidenceId: 'DOC-' + event.id, participants }
   }
 
-  portfolio(demo: string, actor: string, achievementId?: string): Portfolio {
+  portfolio(demo: string, actor: string, achievementId?: string, period?: string, exclude?: string): Portfolio {
     const state = this.state(demo)
     checkActor(state.actor, actor)
-    return portfolioOf(state, achievementId)
+    return portfolioOf(state, achievementId, period, exclude)
   }
 
   submitted(demo: string, actor: string, id: number): Portfolio {
@@ -267,7 +272,11 @@ export class Store {
     checkActor(state.actor, actor)
     const item = state.submissions.find(row => row.id === id)
     if (!item) throw new DomainError(404, 'Заявка не найдена.')
-    return { student: item.student, achievements: item.achievements }
+    return {
+      student: item.student, achievements: item.achievements,
+      ...(item.period && { period: item.period }), ...(item.previousId && { previousId: item.previousId }),
+      ...(item.correction && { correction: item.correction }),
+    }
   }
 
   // Вызывается только для фотографий из уже авторизованного пакета. Прямого URL у фото нет.

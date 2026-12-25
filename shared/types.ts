@@ -1,4 +1,5 @@
 import type { Application, RequestAction } from './requests.ts'
+import type { ExternalAction, ExternalState } from './external.ts'
 export type { Application } from './requests.ts'
 import type { EventAction, EventOptions, EventState, RegistrationOptions } from './events.ts'
 import type { ClubAction, ClubState } from './club.ts'
@@ -52,6 +53,7 @@ export interface Participation {
 export interface Registration extends RegistrationOptions {
   eventId: string
   studentId: string
+  requested?: boolean
   achievement: Achievement | null
 }
 
@@ -68,6 +70,8 @@ export interface Submission extends Portfolio {
   sentAt: string
   status: Decision | 'pending'
   comment: string
+  targetId?: string
+  targetType?: 'record' | 'evidence'
   decidedAt: string | null
   readAt: string | null
 }
@@ -78,7 +82,7 @@ export interface Roster {
   participants: { student: Student; role: string; team: string; confirmedAt: string }[]
 }
 
-export interface State extends EventState {
+export interface State extends EventState, ExternalState {
   actor: string
   club: ClubState
   clubItems: Achievement[]
@@ -93,17 +97,22 @@ export interface State extends EventState {
 export type Action =
   | EventAction
   | ClubAction
-  | { type: 'submitPgas' }
-  | { type: 'reviewPgas'; id: number; decision: Decision; comment: string }
+  | { type: 'submitPgas'; period?: string; expected?: string[]; correction?: string; exclude?: string }
+  | { type: 'reviewPgas'; id: number; decision: Decision; comment: string; targetId?: string; targetType?: 'record' | 'evidence' }
   | { type: 'readPgas'; id: number }
   | { type: 'switch'; actor: string }
   | { type: 'register'; eventId: string }
   | { type: 'confirm'; eventId: string; participants: Participation[]; evidence: 'sample' }
   | { type: 'draft'; draft: Draft }
   | RequestAction
+  | ExternalAction
+  | { type: 'requestProof'; eventId: string }
   | { type: 'reset' }
 
 export interface Portfolio {
+  period?: string
+  correction?: string
+  previousId?: number
   student: Student
   achievements: Achievement[]
 }
@@ -111,5 +120,5 @@ export interface Portfolio {
 export type Change = (action: Action, done: () => void) => void
 
 export function confirmedItems(state: State): Achievement[] {
-  return [...state.registrations.flatMap(r => r.achievement ? [r.achievement] : []), ...state.clubItems]
+  return [...state.registrations.flatMap(r => r.achievement ? [r.achievement] : []), ...state.clubItems, ...state.externalItems]
 }
