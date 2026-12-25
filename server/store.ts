@@ -1,5 +1,6 @@
+import { initRequests, applicationsFor, handleRequest } from './requests.ts'
 import { DatabaseSync } from 'node:sqlite'
-import type { Application, CampusEvent, Draft, Portfolio, Registration, Roster, State } from '../shared/types.ts'
+import type { CampusEvent, Draft, Portfolio, Registration, Roster, State } from '../shared/types.ts'
 import { events, students } from './seed.ts'
 import { clubActors } from '../shared/club.ts'
 import { clubAchievements, clubPhoto, clubView, handleClubAction, initClub } from './club.ts'
@@ -64,17 +65,6 @@ export class Store {
           (role IS NOT NULL AND evidence IS 'sample' AND confirmed_at IS NOT NULL)
         )
       ) STRICT;
-      CREATE TABLE IF NOT EXISTS applications (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        demo TEXT NOT NULL REFERENCES demos(id) ON DELETE CASCADE,
-        student TEXT NOT NULL,
-        kind TEXT NOT NULL CHECK (kind = 'enrollment'),
-        copies INTEGER NOT NULL CHECK (copies BETWEEN 1 AND 3),
-        sent_at TEXT NOT NULL,
-        received_at TEXT
-      ) STRICT;
-      CREATE UNIQUE INDEX IF NOT EXISTS one_pending_request
-        ON applications(demo, student, kind) WHERE received_at IS NULL;
       CREATE TABLE IF NOT EXISTS drafts (
         demo TEXT NOT NULL REFERENCES demos(id) ON DELETE CASCADE,
         student TEXT NOT NULL,
@@ -93,6 +83,7 @@ export class Store {
     initEvents(this.db)
     initClub(this.db)
     initPgas(this.db)
+    initRequests(this.db)
   }
 
   close() {
@@ -151,14 +142,7 @@ export class Store {
     `).all(demo, actor).map(row => ({
       title: String(row.title), date: String(row.date), category: String(row.category),
     }))
-    const applications: Application[] = this.db.prepare(`
-      SELECT id, student, kind, copies, sent_at, received_at FROM applications
-      WHERE demo = ? AND (student = ? OR ? = 'office') ORDER BY id DESC
-    `).all(demo, actor, actor).map(row => ({
-      id: Number(row.id), studentId: String(row.student), kind: row.kind as Application['kind'],
-      copies: Number(row.copies), sentAt: String(row.sent_at),
-      receivedAt: row.received_at === null ? null : String(row.received_at),
-    }))
+    const applications = applicationsFor(this.db, demo, actor)
     return {
       actor, students, events, registrations, drafts, applications, ...extra,
       submissions: submissions(this.db, demo, actor),
@@ -206,31 +190,14 @@ export class Store {
           if (!result.changes) throw new DomainError(409, 'Такой черновик уже есть в профиле.')
           break
         }
-        case 'submit': {
-          if (!isStudent) throw new DomainError(403, 'Заявление доступно только студенту.')
-          const { kind, copies } = action
-          if (kind !== 'enrollment' || typeof copies !== 'number' || ![1, 2, 3].includes(copies)) {
-            throw new DomainError(400, 'Выберите справку и количество экземпляров от 1 до 3.')
-          }
-          const result = this.db.prepare(`
-            INSERT INTO applications (demo, student, kind, copies, sent_at) VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT DO NOTHING
-          `).run(demo, actor, kind, copies, new Date().toISOString())
-          if (!result.changes) throw new DomainError(409, 'Заявление уже ожидает приёма.')
+        case 'submit':
+        case 'receive':
+        case 'returnRequest':
+        case 'resubmit':
+        case 'readyRequest':
+        case 'issueRequest':
+          handleRequest(this.db, demo, actor, action, isStudent)
           break
-        }
-        case 'receive': {
-          if (actor !== 'office') throw new DomainError(403, 'Приём подтверждает сотрудник.')
-          const id = action.id
-          if (typeof id !== 'number' || !Number.isSafeInteger(id)) {
-            throw new DomainError(400, 'Не указан номер заявления.')
-          }
-          const result = this.db.prepare(`
-            UPDATE applications SET received_at = ? WHERE demo = ? AND id = ? AND received_at IS NULL
-          `).run(new Date().toISOString(), demo, id)
-          if (!result.changes) throw new DomainError(409, 'Заявление не найдено или уже принято.')
-          break
-        }
         case 'confirm':
           if (actor !== 'organizer') throw new DomainError(403, 'Участие подтверждает организатор.')
           this.confirm(demo, findEvent(eventView(this.db, demo, actor).events, action.eventId), action.participants, action.evidence)

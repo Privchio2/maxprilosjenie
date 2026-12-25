@@ -1,3 +1,5 @@
+import type { Application, RequestAction } from './requests.ts'
+export type { Application } from './requests.ts'
 import type { EventAction, EventOptions, EventState, RegistrationOptions } from './events.ts'
 import type { ClubAction, ClubState } from './club.ts'
 
@@ -59,15 +61,6 @@ export interface Draft {
   category: string
 }
 
-export interface Application {
-  id: number
-  studentId: string
-  kind: 'enrollment'
-  copies: number
-  sentAt: string
-  receivedAt: string | null
-}
-
 export type Decision = 'approved' | 'rejected' | 'revision' | 'reserve'
 
 export interface Submission extends Portfolio {
@@ -107,8 +100,7 @@ export type Action =
   | { type: 'register'; eventId: string }
   | { type: 'confirm'; eventId: string; participants: Participation[]; evidence: 'sample' }
   | { type: 'draft'; draft: Draft }
-  | { type: 'submit'; kind: Application['kind']; copies: number }
-  | { type: 'receive'; id: number }
+  | RequestAction
   | { type: 'reset' }
 
 export interface Portfolio {

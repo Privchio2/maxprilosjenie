@@ -1,0 +1,21 @@
+.certificate-document {
+  margin-top: 6px;
+  padding: 0 14px;
+  border-radius: 14px;
+  background: #f5f6fb;
+}
+#root .certificate-document p {
+  white-space: pre-line;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--ink);
+}
+#root .certificate-document a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  font-weight: 750;
+  color: #4136ba;
+}
+.request-return { border-top: 1px solid var(--line) }
+.request-return .stack { gap: 8px }
