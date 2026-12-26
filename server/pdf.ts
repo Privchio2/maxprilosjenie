@@ -13,8 +13,12 @@ const accent = '#5146E5'
 const muted = '#4F5977'
 const pale = '#F2F4FF'
 const line = '#D8DEEF'
-const left = 36
-const width = 770 // Landscape A4 less the two margins
+const pageWidth = 792
+const pageHeight = 646
+const left = 52
+const width = 688
+const demoHeader = '\u041e\u0411\u0415\u0417\u041b\u0418\u0427\u0415\u041d\u041d\u0410\u042f \u0414\u0415\u041c\u041e-\u041a\u041e\u041f\u0418\u042f'
+const notForSubmission = '\u041d\u0415 \u0414\u041b\u042f \u041f\u041e\u0414\u0410\u0427\u0418'
 
 function font(doc: PDFKit.PDFDocument, size: number, heavy = false, color = ink) {
   return doc.font(heavy ? 'Bold' : 'Regular').fontSize(size).fillColor(color)
@@ -33,11 +37,19 @@ function startPage(doc: PDFKit.PDFDocument, label: string) {
   font(doc, 10, true, muted).text(label, left, 32, { width, align: 'right' })
 }
 
+function referencePage(doc: PDFKit.PDFDocument, studentCode: string, activity: string) {
+  doc.addPage()
+  doc.rect(0, 0, pageWidth, 34).fill('#EAF0F6')
+  font(doc, 10, true, ink).text(studentCode + ' | ' + demoHeader, left, 8)
+  font(doc, 8.5, true, ink).text(notForSubmission + ' - ' + activity, left, 21)
+}
+
 function footer(doc: PDFKit.PDFDocument, page: number, total: number) {
-  doc.moveTo(left, 542).lineTo(left + width, 542).lineWidth(1).stroke(line)
-  font(doc, 10, true, accent).text('Демо — не для подачи', left, 552)
-  font(doc, 10, false, muted).text('Все данные вымышлены. Документ не имеет официальной силы.', left + 153, 552)
-  font(doc, 10, true).text(`Стр. ${page} из ${total}`, left, 552, { width, align: 'right' })
+  font(doc, 9, true, ink).text(page + '/' + total, pageWidth - left - 45, 10, { width: 45, align: 'right' })
+  doc.moveTo(left, 612).lineTo(pageWidth - left, 612).lineWidth(0.7).stroke(line)
+  font(doc, 9, true, accent).text('\u0414\u0435\u043c\u043e \u2014 \u043d\u0435 \u0434\u043b\u044f \u043f\u043e\u0434\u0430\u0447\u0438', left, 620)
+  font(doc, 9, false, muted).text('\u0412\u0441\u0435 \u0434\u0430\u043d\u043d\u044b\u0435 \u0432\u044b\u043c\u044b\u0448\u043b\u0435\u043d\u044b. \u0414\u043e\u043a\u0443\u043c\u0435\u043d\u0442 \u043d\u0435 \u0438\u043c\u0435\u0435\u0442 \u043e\u0444\u0438\u0446\u0438\u0430\u043b\u044c\u043d\u043e\u0439 \u0441\u0438\u043b\u044b.', left + 155, 620)
+  font(doc, 9, true).text('\u0421\u0442\u0440. ' + page + ' \u0438\u0437 ' + total, left, 620, { width, align: 'right' })
 }
 
 function date(value: string) {
@@ -45,11 +57,11 @@ function date(value: string) {
 }
 
 const columns = [
-  ['№', 27], ['Пункт\nПоложения', 75], ['Достижение', 246],
-  ['Уровень\nдостижения\n(если применимо)', 99],
-  ['Уровень\nмероприятия\n(если применимо)', 105],
-  ['Функция студента\n(если применимо)', 87],
-  ['Вид деятельности', 131],
+  ['№', 27], ['Пункт\nПоложения', 72], ['Достижение', 236],
+  ['Уровень\nдостижения\n(если применимо)', 90],
+  ['Уровень\nмероприятия\n(если применимо)', 90],
+  ['Функция студента\n(если применимо)', 88],
+  ['Вид деятельности', 85],
 ] as const
 
 function row(doc: PDFKit.PDFDocument, y: number, cells: string[], header = false) {
@@ -57,7 +69,7 @@ function row(doc: PDFKit.PDFDocument, y: number, cells: string[], header = false
   font(doc, size, header, '#151515')
   const heights = columns.map(([, w], i) => doc.heightOfString(cells[i], { width: w - 8 }))
   const height = Math.ceil(Math.max(...heights)) + 12
-  if (y + height > 502) return 0
+  if (y + height > 540) return 0
   let x = left
   columns.forEach(([, w], i) => {
     doc.rect(x, y, w, height).lineWidth(0.55).stroke('#333333')
@@ -70,20 +82,20 @@ function row(doc: PDFKit.PDFDocument, y: number, cells: string[], header = false
 }
 
 function listPage(doc: PDFKit.PDFDocument, student: Student, { category, organizer }: Achievement['event']) {
-  doc.addPage()
+  const activity = category === '\u041e\u0431\u0449\u0435\u0441\u0442\u0432\u0435\u043d\u043d\u0430\u044f'
+    ? category + ' - ' + organizer : category + ' \u0434\u0435\u044f\u0442\u0435\u043b\u044c\u043d\u043e\u0441\u0442\u044c'
+  referencePage(doc, student.code, activity)
   const center = { width, align: 'center' } as const
-  const kind = category.toLowerCase().replace(/ая$/, 'ой')
-  font(doc, 14, true, '#151515').text('Перечень достижений по ' + kind + ' деятельности', left, 31, center)
-  font(doc, 12, true, '#151515').text('Приложение к заявлению ' + student.code, left, 53, center)
+  const kind = category.toLowerCase().replace(/\u0430\u044f$/u, '\u043e\u0439')
+  font(doc, 14, true, '#151515').text('\u041f\u0435\u0440\u0435\u0447\u0435\u043d\u044c \u0434\u043e\u0441\u0442\u0438\u0436\u0435\u043d\u0438\u0439 \u043f\u043e ' + kind + ' \u0434\u0435\u044f\u0442\u0435\u043b\u044c\u043d\u043e\u0441\u0442\u0438.', left, 52, center)
+  const context = category === '\u041e\u0431\u0449\u0435\u0441\u0442\u0432\u0435\u043d\u043d\u0430\u044f' ? organizer : student.department
+  font(doc, 12, true, '#151515').text(context + ' \u00b7 ' + student.code, left, 75, center)
   font(doc, 10, false, '#333333').text(
-    [student.name, student.group, student.department].join('   ·   '), left, 77, center,
+    [student.name, student.group, student.department].join('   \u00b7   '), left, 97, center,
   )
-  if (category === 'Общественная') fit(doc, 'Организатор · ' + organizer, left, 91, width, 13, 9, true, ink, 'center')
   font(doc, 9, false, '#333333').text(
-    'Нажмите на строку для перехода к приложению. Пункты Положения приведены для примера и требуют проверки.',
-    left, 515, { width },
-  )
-  return 106 + row(doc, 106, columns.map(([title]) => title), true)
+    '* \u0423\u043a\u0430\u0437\u044b\u0432\u0430\u0442\u0441\u044f \u0442\u043e\u043b\u044c\u043a\u043e \u0438\u043c\u0435\u044e\u0449\u0438\u0435\u0441\u044f \u0434\u043e\u0441\u0442\u0438\u0436\u0435\u043d\u0438\u044f. \u041f\u0443\u043d\u043a\u0442\u044b \u043f\u043e\u043b\u043e\u0436\u0435\u043d\u0438\u044f \u043f\u0440\u0438\u0432\u0435\u0434\u0435\u043d\u044b \u0434\u043b\u044f \u043f\u0440\u0438\u043c\u0435\u0440\u0430.', left, 578, { width })
+  return 128 + row(doc, 128, columns.map(([title]) => title), true)
 }
 
 function list(doc: PDFKit.PDFDocument, student: Student, items: Achievement[], offset: number) {
@@ -125,11 +137,12 @@ function fit(doc: PDFKit.PDFDocument, text: string, x: number, y: number, w: num
 
 function certificate(doc: PDFKit.PDFDocument, student: Student, item: Achievement, number?: number, photo?: ReadPhoto) {
   const { event, role, confirmedAt, confirmedBy } = item
-  startPage(doc, number ? `ПРИЛОЖЕНИЕ № ${number}  /  ОБРАЗЕЦ` : 'ПОДТВЕРЖДЕНИЕ  /  ОБРАЗЕЦ')
+  referencePage(doc, student.code, event.category)
 
   if (number) {
-    doc.addNamedDestination(`award-${number}`, 'Fit')
-    font(doc, 11, true, accent).text('← К перечню', left + 150, 31, { goTo: `row-${number}` })
+    doc.addNamedDestination('award-' + number, 'Fit')
+    font(doc, 10, true, accent).text('\u041f\u0420\u0418\u041b\u041e\u0416\u0415\u041d\u0418\u0415 \u2116 ' + number + ' / \u041e\u0411\u0420\u0410\u0417\u0415\u0426', left, 48, { width, align: 'right' })
+    font(doc, 10, true, accent).text('\u2190 \u041a \u043f\u0435\u0440\u0435\u0447\u043d\u044e', left, 64, { goTo: 'row-' + number })
   }
 
   if (item.evidenceId) {
@@ -190,7 +203,7 @@ function certificate(doc: PDFKit.PDFDocument, student: Student, item: Achievemen
 function render(title: string, draw: (doc: PDFKit.PDFDocument) => void): Promise<Buffer> {
   return new Promise((resolve, reject) => {
     const doc = new PDFDocument({
-      size: 'A4', layout: 'landscape', margin: 0, lang: 'ru-RU',
+      size: [pageWidth, pageHeight], margin: 0, lang: 'ru-RU',
       bufferPages: true, autoFirstPage: false, info: { Title: title, Author: brand },
     })
     const chunks: Buffer[] = []
@@ -210,7 +223,7 @@ function render(title: string, draw: (doc: PDFKit.PDFDocument) => void): Promise
 
 function statement(doc: PDFKit.PDFDocument, portfolio: Portfolio) {
   const { student, achievements, period = 'autumn', previousId, correction } = portfolio
-  startPage(doc, 'ЛИЧНОЕ ЗАЯВЛЕНИЕ  /  ' + student.code)
+  referencePage(doc, student.code, '\u041f\u0413\u0410\u0421')
   font(doc, 13, true).text('В демонстрационную комиссию ПГАС', left, 84, { width, align: 'right' })
   fit(doc, [student.name, student.group, student.department].join('  ·  '), left, 122, width, 46, 14)
   font(doc, 22, true, accent).text('Заявление', left, 186)
@@ -248,7 +261,7 @@ export function evidencePdf(student: Student, achievement: Achievement, photo?: 
 export function rosterPdf({ event, evidenceId, participants }: Roster): Promise<Buffer> {
   return render('Ведомость участников · Демо', doc => {
     for (let i = 0; i < participants.length; i += 5) {
-      startPage(doc, 'ВЕДОМОСТЬ УЧАСТНИКОВ  /  ОБРАЗЕЦ')
+      referencePage(doc, participants[0]?.student.code ?? 'DEMO', event.category)
       fit(doc, event.title, left, 76, width, 47, 18, true)
       fit(doc, [date(event.date), event.organizer, event.level].join('  ·  '), left, 126, width, 30, 12)
       font(doc, 10, false, muted).text('Документ · ' + evidenceId, left, 163)
